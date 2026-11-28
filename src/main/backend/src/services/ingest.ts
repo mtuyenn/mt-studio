@@ -63,8 +63,9 @@ export async function ingest(s:Source):Promise<Source>{
  }catch{if(filename)await rm(filename,{force:true});}
  }
  }else if(media&&s.kind==='image'){const result=await inspectImage(media);extracted=result.text;analysis=result.analysis;}
- else if(media&&s.kind==='pdf')extracted=(await inspect('pdf',path.join(storage,media.slice(7)))).text;
- if(s.kind!=='image'&&!extracted.trim())throw Error('Không tìm thấy lớp chữ có thể đọc');
+ // PDFs are read by the source agent from the ORIGINAL file, including scans.
+ else if(media&&s.kind==='pdf')return {...s,error:null};
+ if(s.kind!=='image'&&!extracted.trim())throw Error('Không tìm thấy nội dung có thể đọc');
  if(extracted.length>60000)throw Error('Nguồn dài quá 60.000 ký tự. Hãy chia nhỏ tư liệu.');
  }catch(e){error=e instanceof Error?e.message.slice(0,700):'Không đọc được nguồn';}
  await db.query('UPDATE sources SET media=?,extracted=?,analysis=?,error=? WHERE id=?',[media,extracted,analysis?JSON.stringify(analysis):null,error,s.id]);

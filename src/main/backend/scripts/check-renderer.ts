@@ -15,6 +15,8 @@ const v:Version={id:1,number:1,approved:0,caption:'Renderer integration check',c
 try{const file=await exportVersion(v);const probe=await run(ffprobe,['-v','error','-show_entries','stream=codec_name,width,height:format=duration','-of','json',file],{windowsHide:true});console.log(probe.stdout.trim());const {sheet,dir}=await contactSheet(v.timeline);await copyFile(sheet,'../../../target/renderer-check.png');await rm(dir,{recursive:true,force:true});
  const serveUrl=await compositionBundle();const inputProps={timeline:v.timeline,api:origin};const composition=await selectComposition({serveUrl,id:'Studio',inputProps});
  const before=await renderStill({serveUrl,composition,inputProps,frame:90,imageFormat:'png'});
- const after=await renderStill({serveUrl,composition,inputProps:{timeline:splitClip(v.timeline,'visual','visual',60),api:origin},frame:90,imageFormat:'png'});
+ const splitProps={timeline:splitClip(v.timeline,'visual','visual',60),api:origin};
+ const splitComposition=await selectComposition({serveUrl,id:'Studio',inputProps:splitProps});
+ const after=await renderStill({serveUrl,composition:splitComposition,inputProps:splitProps,frame:90,imageFormat:'png'});
  assert.ok(before.buffer&&after.buffer&&before.buffer.equals(after.buffer),'Splitting a clip restarted its animation clock');console.log('PASS splitting preserves actual rendered pixels and animation time');console.log('Rendered',file);
 }finally{await db.end();}

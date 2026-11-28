@@ -8,9 +8,10 @@
     "build": "tsc --noEmit",
     "migrate": "tsx src/config/migrate.ts",
     "start": "tsx src/server.ts",
-    "test": "node scripts/smoke.mjs",
+    "test": "node scripts/test-workflow.mjs",
     "assets": "node scripts/template-assets.mjs && tsx scripts/template-audio.ts",
-    "audio": "node scripts/install-audio.mjs"
+    "audio": "node scripts/install-audio.mjs",
+    "test:live": "node scripts/smoke.mjs"
   },
   "keywords": [],
   "author": "",
@@ -18,9 +19,13 @@
   "type": "module",
   "dependencies": {
     "@remotion/bundler": "4.0.547",
+    "@remotion/layout-utils": "4.0.547",
+    "@remotion/paths": "4.0.547",
     "@remotion/player": "4.0.547",
     "@remotion/renderer": "4.0.547",
+    "@remotion/rough-notation": "4.0.547",
     "@remotion/shapes": "4.0.547",
+    "@remotion/transitions": "4.0.547",
     "cheerio": "^1.2.0",
     "dotenv": "^18.0.10",
     "esbuild": "0.28.2",
@@ -33,6 +38,7 @@
     "react-dom": "19.2.3",
     "remotion": "4.0.547",
     "tsx": "^4.23.15",
+    "typescript": "5.9.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -40,7 +46,6 @@
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.10",
     "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "typescript": "^5.9.3"
+    "@types/react-dom": "^19.3.0"
   }
 }

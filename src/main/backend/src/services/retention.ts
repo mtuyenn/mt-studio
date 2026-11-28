@@ -3,7 +3,7 @@ import path from 'node:path';
 import {rows,db,storage,Problem,transaction} from '../config/db';
 import {detail} from '../models/studio';
 import type {TimelineState} from '../../../../shared/types';
-export function assetsIn(t?:TimelineState|null){return t?Object.values(t.tracks).flat().map(c=>c.media).filter((x):x is string=>!!x):[];}
+export function assetsIn(t?:TimelineState|null){return t?Object.values(t.tracks).flat().flatMap(c=>[c.media,c.backdrop?.media]).filter((x):x is string=>!!x):[];}
 function assetPath(value:string){
  const file=value.startsWith('/media/')?path.resolve(storage,value.slice(7)):path.isAbsolute(value)?path.resolve(value):null;
  if(!file||!file.startsWith(path.resolve(storage)+path.sep))return null;return process.platform==='win32'?file.toLowerCase():file;

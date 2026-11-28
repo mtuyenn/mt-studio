@@ -2,8 +2,9 @@
 import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {ArrowRight,CloudUpload,FileText,Clapperboard,ImagePlus,Link2,AlignLeft,X,Sparkles,ChevronRight,Layers,Plus,LoaderCircle,Check,Clock} from 'lucide-react';
-import {channelVideoRules,type Format,type Channel} from '../../../../shared/types';
-import {voices} from '../../../../shared/voices';
+import {defaultChannelProfile,channelVideoRules,type Format,type Channel} from '../../../../shared/types';
+import {defaultVoice,voices} from '../../../../shared/voices';
+import VoiceSamples from './VoiceSamples';
 import {errorText,request} from '../lib/api';
 
 export default function Studio(){
@@ -14,6 +15,10 @@ export default function Studio(){
  const [tab,selectTab]=useState('text');
  const [format,formatTo]=useState<Format>('video');
  const [channel,channelTo]=useState<Channel>('TikTok');
+ const [channelChoice,setChannelChoice]=useState('default');
+ const [customChannelName,setCustomChannelName]=useState('');
+ const [channelTopic,setChannelTopic]=useState(defaultChannelProfile.topic);
+ const channelName=channelChoice==='default'?defaultChannelProfile.name:customChannelName.trim();
  const [busy,working]=useState(false);
  const [error,report]=useState('');
  const [drag,dragTo]=useState(false);
@@ -32,6 +37,7 @@ export default function Studio(){
  }
 
  async function create(){
+  if(!channelName){report('Nhập tên kênh để AI viết lời mời theo dõi đúng kênh.');return;}
   if(!files.length&&!text.trim()&&!urls.trim()&&!topic.trim()){
    report('Hãy tải ảnh/PDF, dán URL, nhập nội dung hoặc gõ ý tưởng để AI tự do sáng tạo.');
    return;
@@ -41,6 +47,8 @@ export default function Studio(){
    const body=new FormData();
    body.set('format',format);
    body.set('channel',channel);
+   body.set('channelName',channelName);
+   body.set('channelTopic',channelTopic.trim());
    body.set('template','auto');
    body.set('text',text);
    body.set('urls',urls);
@@ -119,6 +127,21 @@ export default function Studio(){
 
     <section className="panel">
      <div className="sect-title"><span className="icon-tile"><Layers/></span><h2>Kênh đích & giọng đọc</h2></div>
+     <div className="topic-field">
+      <label htmlFor="content-channel">Kênh của bạn</label>
+      <select id="content-channel" value={channelChoice} disabled={busy} onChange={e=>{setChannelChoice(e.target.value);setChannelTopic(e.target.value==='default'?defaultChannelProfile.topic:'');}}>
+       <option value="default">{defaultChannelProfile.name}</option>
+       <option value="custom">Kênh khác…</option>
+      </select>
+     </div>
+     {channelChoice==='custom'&&<label className="topic-field">
+      Tên kênh
+      <input value={customChannelName} onChange={e=>setCustomChannelName(e.target.value)} maxLength={160} disabled={busy} placeholder="Nhập tên kênh"/>
+     </label>}
+     <label className="topic-field">
+      Chủ đề của kênh (tùy chọn)
+      <input value={channelTopic} onChange={e=>setChannelTopic(e.target.value)} maxLength={240} disabled={busy} placeholder="Nội dung người xem sẽ nhận được khi theo dõi"/>
+     </label>
      <h3>Chọn nền tảng đăng tải</h3>
      <div className="channels">
       {(['TikTok','Facebook','Threads'] as const).map((c,i)=>(
@@ -128,21 +151,17 @@ export default function Studio(){
       ))}
      </div>
      {format==='video'&&(
-      <label className="topic-field">
-       Giọng thuyết minh tiếng Việt
-       <select value={voice} onChange={e=>setVoice(e.target.value)}>
-        <option value="">Hoài My · mặc định (có thể chọn giọng khác)</option>
-        <optgroup label="VieNeu · Giọng Việt chạy trên máy">
-         {voices.filter(v=>v.provider==='vieneu').map(v=><option key={v.id} value={v.id}>{v.name} — {v.description}</option>)}
-        </optgroup>
-        <optgroup label="Edge Neural · Giọng AI trực tuyến">
-         {voices.filter(v=>v.provider==='edge').map(v=><option key={v.id} value={v.id}>{v.name} — {v.description}</option>)}
-        </optgroup>
-        <optgroup label="Windows">
-         {voices.filter(v=>v.provider==='windows').map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
-        </optgroup>
+      <div className="topic-field">
+       <label htmlFor="narration-voice">Giọng thuyết minh tiếng Việt</label>
+       <select id="narration-voice" value={voice} onChange={e=>setVoice(e.target.value)}>
+        <option value="">Hải Đăng · mặc định</option>
+        {voices.map(v=><option key={v.id} value={v.id}>{v.name} — {v.description}</option>)}
        </select>
-      </label>
+       <details className="voice-samples">
+        <summary>Nghe thử {voices.length} giọng VieNeu</summary>
+        <VoiceSamples selected={voice||defaultVoice} onSelect={setVoice}/>
+       </details>
+      </div>
      )}
     </section>
    </div>
@@ -156,7 +175,7 @@ export default function Studio(){
       <>
        <h3 style={{display:'flex',alignItems:'center',gap:6}}><Clock size={14}/> Thời lượng tối ưu cho {channel}</h3>
        <p><b>{rule.idealMinSec}–{rule.idealMaxSec} giây</b> là gợi ý. AI tự chọn số cảnh và nhịp kể theo tư liệu; có thể yêu cầu độ dài riêng.</p>
-       <small>Không bắt buộc mẫu dựng, số từ, số cảnh hoặc hook/CTA.</small>
+       <small>AI tự chọn cách dựng và kể chuyện. Đoạn kết mời thả tim và theo dõi {channelName||'kênh đã chọn'}.</small>
       </>
      )}
     </section>

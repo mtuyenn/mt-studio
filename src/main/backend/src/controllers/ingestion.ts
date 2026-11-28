@@ -1,4 +1,4 @@
-import {templateIds} from '../../../../shared/types';
+import {defaultChannelProfile,templateIds} from '../../../../shared/types';
 import {voices} from '../../../../shared/voices';
 import type {Request,Response} from 'express';
 import {z} from 'zod';
@@ -8,8 +8,9 @@ import {createDraft,type Input} from '../models/studio';
 export const template=z.enum(templateIds);
 const voiceIds=voices.map(v=>v.id);
 
-export async function submit(req:Request,res:Response){
- const {format,channel,template:design,text,urls,topic,voice,skillId}=z.object({
+export const draftForm=z.object({
+  channelName:z.string().trim().min(1).max(160).default(defaultChannelProfile.name),
+  channelTopic:z.string().trim().max(240).default(''),
   skillId:z.string().uuid().optional(),
   format:z.enum(['post','video']),
   channel:z.enum(['Facebook','Threads','TikTok']),
@@ -18,7 +19,10 @@ export async function submit(req:Request,res:Response){
   voice:z.string().refine(v=>!v||voiceIds.includes(v as (typeof voices)[number]['id']),'Mã giọng không hợp lệ').optional(),
   text:z.string().max(60000).default(''),
   urls:z.string().max(30000).default(''),
- }).parse(req.body);
+ });
+
+export async function submit(req:Request,res:Response){
+ const {format,channel,template:design,text,urls,topic,voice,skillId,channelName,channelTopic}=draftForm.parse(req.body);
 
  const inputs:Input[]=(req.files as Express.Multer.File[]||[]).map(f=>({
   kind:f.mimetype==='application/pdf'?'pdf':'image',
@@ -41,7 +45,8 @@ export async function submit(req:Request,res:Response){
   inputs,
   topic?.trim()||null,
   format==='video'&&voice?voice:undefined,
-  skillId
+  skillId,
+  {name:channelName,topic:channelTopic}
  );
  res.status(202).json({id});
 }

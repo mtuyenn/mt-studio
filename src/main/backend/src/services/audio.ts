@@ -1,3 +1,4 @@
+import {resolveCue,type NarrationCue} from '../../../../shared/narration';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {storage} from '../config/db';
@@ -17,11 +18,11 @@ export function declaredSounds(scene:Plan['scenes'][number]){
   const at=Number(/data-at\s*=\s*["']([\d.]+)["']/.exec(match[2])?.[1]||0);sounds.push({effect,at});}
  return sounds;
 }
-export async function soundClips(scene:Plan['scenes'][number],start:number,length:number,cues:{word:string;at:number}[]):Promise<Clip[]>{
+export async function soundClips(scene:Plan['scenes'][number],start:number,length:number,cues:NarrationCue[]):Promise<Clip[]>{
  const clips:Clip[]=[];const occupied=new Set<number>();
  for(const sound of declaredSounds(scene)){
-  const cue=sound.word&&cues.find(c=>c.word.toLocaleLowerCase('vi').includes(sound.word!.toLocaleLowerCase('vi')));
+  const cue=sound.word?resolveCue(cues,sound.word):undefined;
   const at=cue?cue.at:Math.round(sound.at*30);if(at>=length||occupied.has(at))continue;occupied.add(at);
-  const asset=await audioAsset(sound.effect);clips.push({id:crypto.randomUUID(),scene:'sfx',label:asset.title,start:start+at,duration:Math.min(length-at,asset.frames),sourceFrames:asset.frames,offset:0,media:asset.media,volume:sound.volume??.3,sfx:true});
+  const asset=await audioAsset(sound.effect);clips.push({id:crypto.randomUUID(),scene:'sfx',label:asset.title,start:start+at,duration:Math.min(length-at,asset.frames),sourceFrames:asset.frames,offset:0,media:asset.media,volume:sound.volume??.3,sfx:true,cuePhrase:sound.word,cueFallback:Math.round(sound.at*30),cueTiming:cue});
  }return clips;
 }

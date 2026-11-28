@@ -27,5 +27,10 @@ textarea,input:not([type=range],[type=checkbox]),select{width:100%;background:#1
 .create-grid .art.retail:before{background:linear-gradient(0deg,#712013 0%,transparent 82%)}.picture:has(+.safe){isolation:isolate}.properties input[type=range]{display:block;width:100%}.track-key{white-space:nowrap}
 .demo-switch{display:inline-flex;align-items:center;background:#0e1016;border:1px solid var(--line);border-radius:7px;padding:2px;gap:2px;margin-bottom:9px}.demo-switch button{font-size:11px;color:var(--muted);padding:4px 8px;border-radius:5px}.demo-switch [aria-pressed=true]{background:#343047;color:#e2d8ff}.credit{display:inline-block;color:#b9adf1;font-size:10px;text-decoration:underline;text-underline-offset:3px}.library>.panel{align-self:start}
 .topic-field{display:grid;gap:.65rem;margin-top:1.3rem}.create-grid .right p{overflow-wrap:anywhere}
+.voice-samples summary{cursor:pointer;color:var(--accent)}
+.voice-sample-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:16px}
+.voice-sample{min-width:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.voice-sample h3{font-size:16px}.voice-sample p{color:var(--muted);font-size:12px;margin:4px 0 12px}
+.voice-sample audio{display:block;width:100%;height:40px}.voice-sample button{margin-top:12px}
 
 .chat-edit{margin-bottom:16px}.chat-edit textarea{margin:8px 0;resize:vertical;min-height:90px}.chat-edit .sect-title{flex-wrap:wrap}.chat-edit .sect-title small{margin-left:auto}.chat-edit .row-between{gap:12px;flex-wrap:wrap}.chat-edit .row-between small{flex:1;min-width:180px}.chat-edit progress{width:100%;margin-top:12px}.chat-edit .primary{white-space:nowrap}

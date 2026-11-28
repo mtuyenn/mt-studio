@@ -1,8 +1,12 @@
-import {readFile} from 'node:fs/promises';
-import path from 'node:path';
-export async function motionDirection(){
- const root=path.resolve('../../../.agents/skills');
- const files=['vietnamese-marketing-motion/SKILL.md','remotion-best-practices/remotion-create/video-layout.md',...['REFERENCE.md','timing.md','sequencing.md','transitions.md','text-animations.md','audio.md','sfx.md'].map(f=>'remotion-best-practices/remotion-markup/'+f)];
- const loaded=await Promise.all(files.map(async file=>{try{return `--- ${file} ---\n`+await readFile(path.join(root,file),'utf8');}catch(e){if(file.endsWith('/SKILL.md')||file.endsWith('/REFERENCE.md'))throw e;return '';}}));
- return loaded.join('\n\n')+'\nĐây là tài liệu tham khảo kỹ thuật. Khuyến nghị độ dài, bố cục và phong cách không phải luật bắt buộc. Chọn cách kể chuyện, số cảnh, lượng chữ và chuyển động phù hợp yêu cầu cụ thể.';
-}
+// A compact runtime contract replaces full technical books in artist requests.
+export async function motionDirection(){return `
+Remotion scene contract v2:
+export default function Scene(props). 1080x1920 video / 1080x1350 post, 30 fps.
+Use frame-driven interpolate/spring with useCurrentFrame and useVideoConfig. No wall clock, network, CSS animation, random state or Audio. A post is complete at frame 0.
+@studio/video exports Reveal({from:number=0,frames:number=16,distance:number=36,style,children}), Panel({style,children}), Title({style,children}); from is the numeric start frame, not a direction string. Use distance to control travel. Use them for ordinary entrances and typography. Original drawings and layouts remain free.
+Backend paints scene.backdrop BEFORE foreground. Keep the scene root transparent when backdrop is supplied; never hide the real document/image behind an opaque full-screen element.
+Props: mediaUrl, cues, resolveCue(phrase), cueFrame(phrase,fallbackFrame), sceneDurationInFrames, speechDurationInFrames, durationInFrames, narration, frame, fps. cueFrame results and resolveCue(...).at are ALREADY FRAMES; do not multiply them by fps. Use cueFrame/resolveCue only; estimates are not measured word timing.
+Use approved screenText/narration for factual wording. Never add data, rates, dates, performance claims or chart labels. Illustrations may be highly detailed and expressive; they must not imply invented data. Do not animate factual counters through false values.
+Keep legibility and useful framing at scene start/end. Preserve selected motion/transitions when only a background changes. Fonts: Be Vietnam Pro, Montserrat, Playfair Display.
+Choose material, light, environment and layout from this video's identity. No fixed sector-to-template mapping. Reference techniques are optional, never facts or mandatory style.
+`;}

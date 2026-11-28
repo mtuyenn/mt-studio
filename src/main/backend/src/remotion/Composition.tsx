@@ -1,7 +1,18 @@
+import * as SceneKit from './SceneKit';
+import {resolveCue} from '../../../../shared/narration';
 import React,{useEffect,useMemo,useState} from 'react';
 import * as JSXRuntime from 'react/jsx-runtime';
 import * as Remotion from 'remotion';
 import * as Shapes from '@remotion/shapes';
+import * as Paths from '@remotion/paths';
+import * as Layout from '@remotion/layout-utils';
+import * as Annotations from '@remotion/rough-notation';
+import * as Transitions from '@remotion/transitions';
+import * as Fade from '@remotion/transitions/fade';
+import * as Slide from '@remotion/transitions/slide';
+import * as Wipe from '@remotion/transitions/wipe';
+import * as Flip from '@remotion/transitions/flip';
+import * as ClockWipe from '@remotion/transitions/clock-wipe';
 import {AbsoluteFill,Audio,Img,OffthreadVideo,Sequence,interpolate,spring,useCurrentFrame,useVideoConfig,delayRender,continueRender,cancelRender} from 'remotion';
 import {duration,tracks,type Clip,type TimelineState} from '../../../../shared/types';
 
@@ -10,7 +21,7 @@ const compiled=new Map<string,React.ComponentType<any>>();
 function sceneComponent(code:string){
  let component=compiled.get(code);if(component)return component;
  const module={exports:{} as {default?:React.ComponentType<any>}};
- const modules:Record<string,unknown>={react:React,'react/jsx-runtime':JSXRuntime,remotion:Remotion,'@remotion/shapes':Shapes};
+ const modules:Record<string,unknown>={'@studio/video':SceneKit,react:React,'react/jsx-runtime':JSXRuntime,remotion:Remotion,'@remotion/shapes':Shapes,'@remotion/paths':Paths,'@remotion/layout-utils':Layout,'@remotion/rough-notation':Annotations,'@remotion/transitions':Transitions,'@remotion/transitions/fade':Fade,'@remotion/transitions/slide':Slide,'@remotion/transitions/wipe':Wipe,'@remotion/transitions/flip':Flip,'@remotion/transitions/clock-wipe':ClockWipe};
  new Function('require','module','exports',code)((name:string)=>{if(!(name in modules))throw Error('Module không được hỗ trợ trong cảnh: '+name);return modules[name];},module,module.exports);
  component=module.exports.default;if(typeof component!=='function')throw Error('Cảnh Remotion cần export default một React component.');
  compiled.set(code,component);return component;
@@ -31,7 +42,7 @@ function LegacySvg({clip,api}:{clip:Clip;api:string}){
   xml.querySelectorAll('image').forEach(n=>{if(clip.media)n.setAttribute('href',api+clip.media);else n.remove();});
   xml.querySelectorAll('[data-fx]').forEach(n=>{
    const word=n.getAttribute('data-word')?.toLocaleLowerCase('vi');
-   const cue=word&&clip.cues?.find(c=>c.word.toLocaleLowerCase('vi').includes(word));
+   const cue=word?resolveCue(clip.cues||[],word):undefined;
    const at=cue?cue.at:Number(n.getAttribute('data-at')||0)*(clip.motionFrames||clip.duration);
    const f=frame-at;const p=interpolate(f,[0,Math.max(1,Number(n.getAttribute('data-duration')||.45)*fps)],[0,1],{extrapolateLeft:'clamp',extrapolateRight:'clamp'});
    const fx=n.getAttribute('data-fx');const bounce=f<0?0:spring({frame:f,fps,config:{damping:15}});const original=n.getAttribute('transform')||'';
@@ -50,7 +61,7 @@ function LegacySvg({clip,api}:{clip:Clip;api:string}){
 function Visual({clip,api}:{clip:Clip;api:string}){
  const frame=useCurrentFrame();const {fps}=useVideoConfig();
  const Scene=useMemo(()=>clip.code?sceneComponent(clip.code):null,[clip.code]);
- if(Scene)return <Scene mediaUrl={clip.media?api+clip.media:undefined} cues={clip.cues||[]} durationInFrames={clip.motionFrames||clip.sourceFrames||clip.duration} narration={clip.text||''} frame={frame} fps={fps}/>;
+ if(Scene)return <Scene mediaUrl={clip.media?api+clip.media:undefined} cues={clip.cues||[]} resolveCue={(phrase:string)=>resolveCue(clip.cues||[],phrase)} cueFrame={(phrase:string,fallback=0)=>resolveCue(clip.cues||[],phrase)?.at??fallback} sceneDurationInFrames={clip.duration} speechDurationInFrames={clip.speechFrames||clip.motionFrames||clip.duration} durationInFrames={clip.speechFrames?clip.duration:clip.motionFrames||clip.sourceFrames||clip.duration} narration={clip.text||''} frame={frame} fps={fps}/>;
  if(clip.svg)return <LegacySvg clip={clip} api={api}/>;
  return clip.media?<Img src={api+clip.media} style={{width:'100%',height:'100%',objectFit:clip.fit||'contain',objectPosition:`${(clip.focalX??.5)*100}% ${(clip.focalY??.5)*100}%`,transform:`scale(${1+frame/Math.max(1,clip.duration)*.045})`}}/>:null;
 }
@@ -71,7 +82,7 @@ function AudioLayer({clip,api,music,timeline}:{clip:Clip;api:string;music:boolea
 }
 export function StudioComposition({timeline:t,api,editable}:StudioProps){
  return <AbsoluteFill data-stage style={{background:t.color,fontFamily:'"Be Vietnam Pro",sans-serif',overflow:'hidden'}}><Fonts api={api}/>
-  {t.tracks.visual.map(c=><Sequence key={c.id} from={c.start} durationInFrames={c.duration}><Sequence from={-c.offset} durationInFrames={c.offset+c.duration}><AbsoluteFill style={{background:c.background||t.color}}><Visual clip={c} api={api}/></AbsoluteFill></Sequence></Sequence>)}
+  {t.tracks.visual.map(c=><Sequence key={c.id} from={c.start} durationInFrames={c.duration}><Sequence from={-c.offset} durationInFrames={c.offset+c.duration}><AbsoluteFill style={{background:c.background||t.color}}><>{c.backdrop&&<SceneKit.Backdrop spec={c.backdrop} api={api} duration={c.duration}/>}<Visual clip={c} api={api}/></></AbsoluteFill></Sequence></Sequence>)}
   {t.tracks.text.map(c=><Sequence key={c.id} from={c.start} durationInFrames={c.duration}><TextLayer clip={c} api={api} editable={editable}/></Sequence>)}
   {(['voice','music'] as const).flatMap(k=>t.tracks[k].map(c=><Sequence key={c.id} from={c.start} durationInFrames={c.duration} layout="none"><AudioLayer clip={c} api={api} music={k==='music'&&!c.sfx} timeline={t}/></Sequence>))}
  </AbsoluteFill>;

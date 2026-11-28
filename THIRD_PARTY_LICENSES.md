@@ -1070,3 +1070,5 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | Playwright · yazl@3.3.1 | MIT |
 | Playwright · zod-to-json-schema@3.25.2 | ISC |
 | Playwright · zod@4.6.7 | MIT |
+
+PDF page rasterization uses pypdfium2 5.15.2 (Apache-2.0 or BSD-3-Clause) and Pillow (HPND). Install their wheel distributions with their bundled LICENSE and third-party notices; no PDFium binary is vendored in this repository. Original PDF text/visual reading is performed by Antigravity.

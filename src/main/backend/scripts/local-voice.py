@@ -1,8 +1,10 @@
 """Preset-only VieNeu inference. Audio is written with Python's wave module."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import unicodedata
 import wave
 
@@ -35,16 +37,36 @@ def main():
     def synthesize(text, key, output):
         if key not in presets:
             raise ValueError("Unknown VieNeu voice " + key)
-        audio = np.asarray(tts.infer(text, voice=presets[key], denoise=False), dtype=np.float32)
-        if audio.size == 0 or not np.isfinite(audio).all():
-            raise ValueError("Invalid local speech output")
-        pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
+        # Each utterance has its OWN waveform. These are exact container
+        # boundaries, not inferred words or a claim about acoustic onset.
+        texts = [s.strip() for s in re.split(r"(?<=[.!?…])\s+|\n+", text) if s.strip()]
+        parts, anchors = [], []
+        offset = 0
+        for i, utterance in enumerate(texts):
+            audio = np.asarray(tts.infer(utterance, voice=presets[key], denoise=False), dtype=np.float32)
+            if audio.ndim != 1 or audio.size == 0 or not np.isfinite(audio).all():
+                raise ValueError("Invalid local speech output")
+            part = (np.clip(audio, -1, 1) * 32767).astype("<i2")
+            if i:
+                pause = np.zeros(round(.15 * tts.sample_rate), dtype="<i2")
+                parts.append(pause)
+                offset += len(pause)
+            anchors.append({"text": utterance, "startSample": offset, "endSample": offset + len(part),
+                            "pcmHash": hashlib.sha256(part.tobytes()).hexdigest()})
+            parts.append(part)
+            offset += len(part)
+        if not parts:
+            raise ValueError("Empty local speech input")
+        pcm = np.concatenate(parts)
         with wave.open(str(output), "wb") as wav:
             wav.setnchannels(1)
             wav.setsampwidth(2)
             wav.setframerate(tts.sample_rate)
             wav.writeframes(pcm.tobytes())
-        print(json.dumps({"voice": key, "seconds": audio.size / tts.sample_rate}), flush=True)
+        evidence = {"version": "vieneu-utterances-v1", "spoken": text, "sampleRate": tts.sample_rate,
+                    "samples": len(pcm), "pcmHash": hashlib.sha256(pcm.tobytes()).hexdigest(), "utterances": anchors}
+        Path(str(output) + ".anchors.json").write_text(json.dumps(evidence, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps({"voice": key, "seconds": len(pcm) / tts.sample_rate}), flush=True)
 
     if args.samples:
         args.samples.mkdir(parents=True, exist_ok=True)

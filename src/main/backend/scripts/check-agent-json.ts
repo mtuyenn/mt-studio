@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {parseAgentJSON,AgentProtocolError} from '../src/services/agents/agentJson';
+const tsx=String.raw`export default function Scene(){const re=/\s+/g;return <div>TiO₂ ≥ 70%, FeO ≤ 10%</div>}`;
+const valid=JSON.stringify({tsx});assert.deepEqual(parseAgentJSON(valid),{tsx});
+const invalid=valid.replace(String.raw`\\s`,String.raw`\s`);assert.throws(()=>JSON.parse(invalid));assert.deepEqual(parseAgentJSON(invalid),{tsx},'invalid JSON escaping must preserve the exact TSX bytes');
+assert.deepEqual(parseAgentJSON('{"text":"a\nb\tc"}'),{text:'a\nb\tc'});
+assert.deepEqual(parseAgentJSON('```json\n'+valid+'\n```'),{tsx});
+assert.deepEqual(parseAgentJSON(String.raw`{"text":"\u1ebf \s"}`),{text:'ế \\s'});
+for(const bad of ['{"tsx":"unfinished','{tsx:"unquoted key"}','{"value":8..7}','{"ok":true}\\s'])assert.throws(()=>parseAgentJSON(bad),AgentProtocolError,'never guess truncated syntax, keys or numeric values');
+console.log('PASS valid JSON is unchanged; literal TSX escapes/control characters round-trip exactly; truncated syntax, unquoted keys and damaged numbers are rejected.');

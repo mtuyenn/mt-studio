@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {resolveCue} from '../../../shared/narration';
+const anchor={word:'Một hai ba bốn năm sáu',at:30,end:210,granularity:'utterance' as const,provenance:'verified-anchor' as const,audioHash:'fixture'};
+assert.equal(resolveCue([anchor],'Một hai ba bốn năm sáu')?.at,30);
+assert.equal(resolveCue([anchor],'Một hai ba bốn năm sáu')?.provenance,'verified-anchor');
+assert.equal(resolveCue([anchor],'ba bốn')?.at,90);
+assert.equal(resolveCue([anchor],'ba bốn')?.end,150);
+assert.equal(resolveCue([anchor],'ba bốn')?.provenance,'estimate');
+assert.equal(resolveCue([anchor],'ba bốn')?.anchor,undefined);
+assert.ok(resolveCue([anchor],'năm sáu')!.at>resolveCue([anchor],'ba bốn')!.at);
+assert.equal(resolveCue([{...anchor,end:undefined}],'ba bốn')?.at,30);
+assert.equal(resolveCue([{word:'Không',at:13,end:18,granularity:'word',provenance:'native'},{word:'phải',at:19,end:25,granularity:'word',provenance:'native'}],'Không phải')?.at,13);
+console.log('PASS internal phrases advance within coarse utterance spans, exact anchors and native word cues stay intact, inferred positions remain estimates.');

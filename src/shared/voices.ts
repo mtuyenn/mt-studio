@@ -1,17 +1,5 @@
 export const voices = [
   {
-    "id": "vi-VN-HoaiMyNeural",
-    "name": "Hoài My",
-    "description": "Nữ · Edge Neural",
-    "provider": "edge"
-  },
-  {
-    "id": "vi-VN-NamMinhNeural",
-    "name": "Nam Minh",
-    "description": "Nam · Edge Neural",
-    "provider": "edge"
-  },
-  {
     "id": "vieneu-adam-bua",
     "name": "Adam bựa",
     "description": "Nam · Bắc · Phong cách tự nhiên",
@@ -160,11 +148,7 @@ export const voices = [
     "name": "Quốc Tuấn",
     "description": "Nam · Bắc · Phong cách tự nhiên",
     "provider": "vieneu"
-  },
-  {
-    "id": "windows-vi-VN",
-    "name": "Windows tiếng Việt",
-    "description": "Giọng đã cài trên máy",
-    "provider": "windows"
   }
 ] as const;
+
+export const defaultVoice = 'vieneu-hai-dang';

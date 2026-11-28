@@ -12,7 +12,7 @@ entries = [
         "requirements.txt", "tsconfig.json", ".env.example"
     )),
     *((Path("src/shared") / name, Path("src/shared") / name)
-      for name in ("types.ts", "voices.ts", "edit.ts")),
+      for name in ("types.ts", "voices.ts", "edit.ts", "narration.ts")),
     (Path(".agents/skills"), Path(".agents/skills")),
     (Path("src/main/frontend/public/studio-fonts"), Path("storage/templates/pro-fonts")),
     *((Path(name), Path(name)) for name in (
