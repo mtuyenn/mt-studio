@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS skill (id CHAR(36) PRIMARY KEY, name VARCHAR(240) NOT NULL, instructions MEDIUMTEXT NOT NULL, settings JSON NOT NULL, created TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+ALTER TABLE drafts ADD COLUMN skill_id CHAR(36) NULL, ADD COLUMN voice VARCHAR(160) NULL, ADD COLUMN output JSON NULL, ADD COLUMN published JSON NULL, ADD COLUMN export_path VARCHAR(240) NULL, ADD FOREIGN KEY(skill_id) REFERENCES skill(id);
+UPDATE drafts d JOIN jobs j ON j.draft_id=d.id SET d.voice=JSON_UNQUOTE(JSON_EXTRACT(j.brand,'$.voice'));
+UPDATE drafts d JOIN versions v ON v.draft_id=d.id AND v.number=(SELECT max_number FROM (SELECT draft_id,MAX(number) max_number FROM versions GROUP BY draft_id) latest WHERE latest.draft_id=d.id) SET d.output=JSON_OBJECT('id',v.id,'number',v.number,'caption',v.caption,'timeline',v.timeline,'approved',v.approved,'created',v.created);
+ALTER TABLE jobs ADD COLUMN state JSON NULL, ADD COLUMN events JSON NULL;
+UPDATE jobs j SET j.events=COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('agent',a.agent,'message',a.message,'created',a.created)) FROM agent_events a WHERE a.draft_id=j.draft_id),JSON_ARRAY());
+ALTER TABLE jobs DROP COLUMN brand;
+DROP TABLE approvals;
+DROP TABLE version_parents;
+DROP TABLE versions;
+DROP TABLE agent_events;
+DROP TABLE pronunciation_entries;
+DROP TABLE brand_profiles;

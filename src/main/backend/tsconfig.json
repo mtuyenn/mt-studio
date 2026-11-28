@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "skipLibCheck": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "esModuleInterop": true,
+    "noEmit": true
+  },
+  "include": [
+    "src",
+    "../../shared/*.ts",
+    "../../shared/*.tsx"
+  ]
+}

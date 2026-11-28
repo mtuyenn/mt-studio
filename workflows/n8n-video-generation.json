@@ -1,0 +1,451 @@
+{
+  "id": "studio-video-generation",
+  "name": "Studio · AI → Remotion → Visual Check → MP4",
+  "active": false,
+  "nodes": [
+    {
+      "id": "studio-request",
+      "name": "Nhận yêu cầu",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "studio-video-generate",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studio-generate",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "studio-authorize",
+      "name": "Xác thực Studio",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "token",
+              "leftValue": "={{ $json.headers['x-studio-token'] }}",
+              "rightValue": "={{ $env.N8N_STUDIO_TOKEN }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "studio-kind",
+      "name": "Chỉnh sửa hay tạo mới",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "kind",
+              "leftValue": "={{ $json.body.kind }}",
+              "rightValue": "edit",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "studio-evidence",
+      "name": "Đọc nguồn và xác nhận dữ kiện",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        650,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/evidence' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "studio-creative",
+      "name": "Nội dung và chỉ đạo hình ảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        870,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/creative' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "studio-qa",
+      "name": "QA trước khi dựng hình",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1090,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/qa' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "studio-art",
+      "name": "Dựng từng cảnh Remotion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1310,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/art' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "studio-media",
+      "name": "Giọng đọc nhạc và SFX",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1530,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/media' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "studio-visual",
+      "name": "Xem hình và tự sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1750,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/visual' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "studio-render",
+      "name": "Xuất MP4 hoặc PNG",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1970,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/render' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "studio-edit",
+      "name": "Sửa theo câu lệnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2190,
+        -200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/edit' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Nhận yêu cầu": {
+      "main": [
+        [
+          {
+            "node": "Xác thực Studio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Xác thực Studio": {
+      "main": [
+        [
+          {
+            "node": "Chỉnh sửa hay tạo mới",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chỉnh sửa hay tạo mới": {
+      "main": [
+        [
+          {
+            "node": "Sửa theo câu lệnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Đọc nguồn và xác nhận dữ kiện",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc nguồn và xác nhận dữ kiện": {
+      "main": [
+        [
+          {
+            "node": "Nội dung và chỉ đạo hình ảnh",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nội dung và chỉ đạo hình ảnh": {
+      "main": [
+        [
+          {
+            "node": "QA trước khi dựng hình",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA trước khi dựng hình": {
+      "main": [
+        [
+          {
+            "node": "Dựng từng cảnh Remotion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dựng từng cảnh Remotion": {
+      "main": [
+        [
+          {
+            "node": "Giọng đọc nhạc và SFX",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Giọng đọc nhạc và SFX": {
+      "main": [
+        [
+          {
+            "node": "Xem hình và tự sửa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sửa theo câu lệnh": {
+      "main": [
+        [
+          {
+            "node": "Xem hình và tự sửa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Xem hình và tự sửa": {
+      "main": [
+        [
+          {
+            "node": "Xuất MP4 hoặc PNG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 7200,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  }
+}
