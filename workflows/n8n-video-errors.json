@@ -1,0 +1,133 @@
+{
+  "id": "studio-video-errors",
+  "name": "Studio · Lưu lỗi workflow",
+  "active": false,
+  "nodes": [
+    {
+      "id": "error",
+      "name": "Lỗi execution n8n",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "execution-state",
+      "name": "Đọc trạng thái execution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        250,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/executions/'+$json.execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "execution-disposition",
+      "name": "n8n quyết định phục hồi hay dừng",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const decide = function executionDisposition(event,state){\r\n if(!state.found)return [];\r\n const error=event.execution?.error||{};\r\n const requeue=error.name==='WorkflowCrashedError'&&state.recoveries<2;\r\n return [{json:{executionId:String(event.execution.id),action:requeue?'requeue':'fail',message:String(error.message||'n8n execution failed').slice(0,3900)}}];\r\n};\nreturn decide($('Lỗi execution n8n').first().json,$input.first().json);"
+      }
+    },
+    {
+      "id": "record",
+      "name": "Lưu quyết định đúng execution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        750,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/executions/'+$json.executionId+'/finish' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {action:$json.action,message:$json.message} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Lỗi execution n8n": {
+      "main": [
+        [
+          {
+            "node": "Đọc trạng thái execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc trạng thái execution": {
+      "main": [
+        [
+          {
+            "node": "n8n quyết định phục hồi hay dừng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "n8n quyết định phục hồi hay dừng": {
+      "main": [
+        [
+          {
+            "node": "Lưu quyết định đúng execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  }
+}

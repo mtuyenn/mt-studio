@@ -6,17 +6,19 @@ import {compileScene} from '../src/services/sceneCode';
 import {audioAsset} from '../src/services/audio';
 import {ffprobe,run} from '../src/config/media';
 import {db,origin} from '../src/config/db';
-import {copyFile,rm} from 'node:fs/promises';
+import {stat} from 'node:fs/promises';
+import {renderTestFixture} from './review-fixture';
 import type {Version} from '../../../shared/types';
 const tsx=`import {AbsoluteFill,useCurrentFrame,interpolate} from 'remotion';
 export default function Scene(){const f=useCurrentFrame();return <AbsoluteFill style={{background:'#111c2b',justifyContent:'center',padding:80}}><div style={{fontSize:94,fontWeight:800,color:'#f6dfaa',opacity:interpolate(f,[0,25],[0,1],{extrapolateLeft:'clamp',extrapolateRight:'clamp'}),translate:interpolate(f,[0,90],['0px 90px','0px -20px'],{extrapolateRight:'clamp'})}}>Một nhịp chậm</div><div style={{marginTop:42,height:8,background:'#69c4b6',width:interpolate(f,[0,110],[0,850])}}/></AbsoluteFill>}`;
 const music=await audioAsset('piano'),sfx=await audioAsset('whoosh');
 const v:Version={id:1,number:1,approved:0,caption:'Renderer integration check',created:new Date().toISOString(),timeline:{format:'video',channel:'TikTok',template:'auto',width:1080,height:1920,fps:30,color:'#111c2b',tracks:{visual:[{id:'visual',scene:'scene-1',label:'Remotion',start:0,duration:120,offset:0,tsx,code:await compileScene(tsx)}],text:[],voice:[],music:[{id:'piano',scene:'score',label:music.title,start:0,duration:120,offset:0,media:music.media,volume:.2},{id:'sfx',scene:'scene-1',label:'Whoosh',start:30,duration:Math.min(sfx.frames,60),offset:0,media:sfx.media,volume:.3,sfx:true}]}}};
-try{const file=await exportVersion(v);const probe=await run(ffprobe,['-v','error','-show_entries','stream=codec_name,width,height:format=duration','-of','json',file],{windowsHide:true});console.log(probe.stdout.trim());const {sheet,dir}=await contactSheet(v.timeline);await copyFile(sheet,'../../../target/renderer-check.png');await rm(dir,{recursive:true,force:true});
+const fixture=await renderTestFixture();
+try{const file=await exportVersion(v,'final',undefined,fixture.owner);const probe=await run(ffprobe,['-v','error','-show_entries','stream=codec_name,width,height:format=duration','-of','json',file],{windowsHide:true});console.log(probe.stdout.trim());const {sheet}=await contactSheet(v.timeline,undefined,undefined,fixture.directory);assert.ok((await stat(sheet)).size>0);
  const serveUrl=await compositionBundle();const inputProps={timeline:v.timeline,api:origin};const composition=await selectComposition({serveUrl,id:'Studio',inputProps});
  const before=await renderStill({serveUrl,composition,inputProps,frame:90,imageFormat:'png'});
  const splitProps={timeline:splitClip(v.timeline,'visual','visual',60),api:origin};
  const splitComposition=await selectComposition({serveUrl,id:'Studio',inputProps:splitProps});
  const after=await renderStill({serveUrl,composition:splitComposition,inputProps:splitProps,frame:90,imageFormat:'png'});
  assert.ok(before.buffer&&after.buffer&&before.buffer.equals(after.buffer),'Splitting a clip restarted its animation clock');console.log('PASS splitting preserves actual rendered pixels and animation time');console.log('Rendered',file);
-}finally{await db.end();}
+}finally{try{await fixture.close();}finally{await db.end();}}

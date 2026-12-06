@@ -1,0 +1,17 @@
+.production-log{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;min-width:0}
+.production-log h3{font-size:13px;margin:0}
+.production-log>.row-between{gap:8px;flex-wrap:wrap}
+.production-log small,.production-log time{color:var(--muted);font-size:11px}
+.production-log ol{padding:0;list-style:none;margin:10px 0;display:grid;gap:8px}
+.production-log li{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:8px;align-items:start}
+.production-log li span,.production-log summary{overflow-wrap:anywhere;font-weight:400}
+.production-log summary{cursor:pointer}
+.production-log .technical-log{max-height:320px;overflow:auto;padding:8px 0}
+.production-log .technical-log>details{padding:6px 0;border-bottom:1px solid var(--line)}
+.production-log .technical-log p,.production-log .technical-log pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;max-height:200px;overflow:auto}
+.agent-signal{padding:10px 0}
+.production-log .agent-signal strong,.production-log .agent-signal small{display:block;overflow-wrap:anywhere}
+.agent-signal strong{font-size:12px}
+.agent-signal small{margin-top:4px}
+.production-log .qa-findings{margin:12px 0}.production-log h4{font-size:12px;margin:0 0 6px}.production-log .qa-findings details{padding:5px 0}.production-log .qa-findings p{max-height:180px;overflow:auto;font-size:11px;white-space:pre-wrap}
+@media(max-width:640px){.production-log li{grid-template-columns:56px minmax(0,1fr)}.production-log li>small{grid-column:2}}

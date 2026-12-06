@@ -1,8 +1,8 @@
 'use client';
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {ArrowRight,CloudUpload,FileText,Clapperboard,ImagePlus,Link2,AlignLeft,X,Sparkles,ChevronRight,Layers,Plus,LoaderCircle,Check,Clock} from 'lucide-react';
-import {defaultChannelProfile,channelVideoRules,type Format,type Channel} from '../../../../shared/types';
+import {ArrowRight,CloudUpload,FileText,Clapperboard,ImagePlus,Link2,AlignLeft,X,Sparkles,ChevronRight,Layers,Plus,LoaderCircle,Check,AudioLines,Music2,Download} from 'lucide-react';
+import {defaultChannelProfile,type Format,type Channel,type Skill} from '../../../../shared/types';
 import {defaultVoice,voices} from '../../../../shared/voices';
 import VoiceSamples from './VoiceSamples';
 import {errorText,request} from '../lib/api';
@@ -24,8 +24,10 @@ export default function Studio(){
  const [drag,dragTo]=useState(false);
  const [topic,setTopic]=useState('');
  const [voice,setVoice]=useState('');
-
- const rule=channelVideoRules[channel];
+ const [customerSkills,setCustomerSkills]=useState<Skill[]>([]),[skillId,setSkillId]=useState('');
+ const [customerInstructions,setCustomerInstructions]=useState<Record<string,string>>({});
+ const instructionKey=skillId+':'+channelChoice;
+ useEffect(()=>{let live=true;request<Skill[]>('/skills').then(skills=>{if(live)setCustomerSkills(skills);}).catch(e=>{if(live)report(errorText(e));});return()=>{live=false;};},[]);
 
  function add(items:File[]){
   if(items.some(f=>!['image/jpeg','image/png','image/webp','application/pdf'].includes(f.type)||f.size>12*1024*1024)){
@@ -37,7 +39,7 @@ export default function Studio(){
  }
 
  async function create(){
-  if(!channelName){report('Nhập tên kênh để AI viết lời mời theo dõi đúng kênh.');return;}
+  if(!channelName){report('Nhập tên kênh cho nội dung này.');return;}
   if(!files.length&&!text.trim()&&!urls.trim()&&!topic.trim()){
    report('Hãy tải ảnh/PDF, dán URL, nhập nội dung hoặc gõ ý tưởng để AI tự do sáng tạo.');
    return;
@@ -49,6 +51,9 @@ export default function Studio(){
    body.set('channel',channel);
    body.set('channelName',channelName);
    body.set('channelTopic',channelTopic.trim());
+   body.set('channelPreset',channelChoice==='default'?'chuyen-doi-so-viet':'custom');
+   if(skillId)body.set('skillId',skillId);
+   if(customerInstructions[instructionKey]?.trim())body.set('channelInstructions',customerInstructions[instructionKey].trim());
    body.set('template','auto');
    body.set('text',text);
    body.set('urls',urls);
@@ -97,7 +102,7 @@ export default function Studio(){
      <label className="topic-field">
       Định hướng ý tưởng / góc khai thác (tùy chọn — bỏ trống để AI tự chọn từ tư liệu)
       <input
-       placeholder="Ví dụ: Giải mã lý do khách chọn dịch vụ này, so sánh trước - sau, điểm nhấn ưu đãi..."
+       placeholder="Ví dụ: Vì sao nước biển mặn, giải thích tìm kiếm nhị phân, giới thiệu lợi ích sản phẩm…"
        maxLength={240}
        value={topic}
        onChange={e=>setTopic(e.target.value)}
@@ -111,7 +116,7 @@ export default function Studio(){
      <button type="button" className={'drop '+(drag?'over':'')} onClick={()=>input.current?.click()} onDragOver={e=>{e.preventDefault();dragTo(true);}} onDragLeave={()=>dragTo(false)} onDrop={e=>{e.preventDefault();dragTo(false);add(Array.from(e.dataTransfer.files));}}>
       <span className="upload-icon"><CloudUpload/></span>
       <b>Kéo thả hoặc <u>chọn tệp tải lên</u></b>
-      <small>Ảnh chụp sản phẩm/không gian (JPG, PNG, WEBP) hoặc PDF · Tối đa 10 tệp, 12 MB/tệp</small>
+      <small>Ảnh, sơ đồ (JPG, PNG, WEBP) hoặc PDF · Tối đa 10 tệp, 12 MB/tệp</small>
      </button>
      {files.length>0&&<div className="file-list">{files.map((f,i)=><button key={i} onClick={()=>filesTo(files.filter((_,n)=>n!==i))}>{f.name}<X size={12}/></button>)}</div>}
      <div className="tabs">
@@ -121,15 +126,22 @@ export default function Studio(){
       })}
      </div>
      {tab==='text'
-      ? <textarea aria-label="Nội dung và yêu cầu" value={text} onChange={e=>write(e.target.value)} placeholder="Dán thông tin sản phẩm, câu chuyện, bảng giá, ưu đãi hoặc yêu cầu phong cách riêng…" rows={4}/>
-      : <textarea aria-label="Liên kết nguồn" value={urls} onChange={e=>links(e.target.value)} placeholder="Dán URL bài viết hoặc website doanh nghiệp, mỗi liên kết một dòng…" rows={4}/>}
+      ? <textarea aria-label="Nội dung và yêu cầu" value={text} onChange={e=>write(e.target.value)} placeholder="Dán tư liệu, đề bài, đoạn mã, nội dung cần giải thích hoặc yêu cầu cho video…" rows={4}/>
+      : <textarea aria-label="Liên kết nguồn" value={urls} onChange={e=>links(e.target.value)} placeholder="Dán URL tài liệu nguồn hoặc bài viết, mỗi liên kết một dòng…" rows={4}/>}
     </section>
 
     <section className="panel">
      <div className="sect-title"><span className="icon-tile"><Layers/></span><h2>Kênh đích & giọng đọc</h2></div>
+     <label className="topic-field">
+      Hồ sơ khách hàng đã lưu
+      <select value={skillId} disabled={busy} onChange={e=>{setSkillId(e.target.value);setChannelChoice('custom');setCustomChannelName(customerSkills.find(s=>s.id===e.target.value)?.settings.name||'');setChannelTopic('');setVoice('');}}>
+       <option value="">Chưa chọn hồ sơ</option>
+       {customerSkills.map(skill=><option key={skill.id} value={skill.id}>{skill.name}</option>)}
+      </select>
+     </label>
      <div className="topic-field">
       <label htmlFor="content-channel">Kênh của bạn</label>
-      <select id="content-channel" value={channelChoice} disabled={busy} onChange={e=>{setChannelChoice(e.target.value);setChannelTopic(e.target.value==='default'?defaultChannelProfile.topic:'');}}>
+      <select id="content-channel" value={channelChoice} disabled={busy} onChange={e=>{setChannelChoice(e.target.value);setChannelTopic(e.target.value==='default'?defaultChannelProfile.topic:'');if(e.target.value==='default'){setSkillId('');setVoice('');}}}>
        <option value="default">{defaultChannelProfile.name}</option>
        <option value="custom">Kênh khác…</option>
       </select>
@@ -141,6 +153,10 @@ export default function Studio(){
      <label className="topic-field">
       Chủ đề của kênh (tùy chọn)
       <input value={channelTopic} onChange={e=>setChannelTopic(e.target.value)} maxLength={240} disabled={busy} placeholder="Nội dung người xem sẽ nhận được khi theo dõi"/>
+     </label>
+     <label className="topic-field">
+      Yêu cầu riêng của khách hàng
+      <textarea rows={3} maxLength={8000} disabled={busy} value={customerInstructions[instructionKey]||''} onChange={e=>setCustomerInstructions(previous=>({...previous,[instructionKey]:e.target.value}))} placeholder="Đối tượng người xem, mức độ chi tiết, giọng văn, phong cách hình ảnh, nhịp kể hoặc lời kêu gọi hành động…"/>
      </label>
      <h3>Chọn nền tảng đăng tải</h3>
      <div className="channels">
@@ -154,12 +170,12 @@ export default function Studio(){
       <div className="topic-field">
        <label htmlFor="narration-voice">Giọng thuyết minh tiếng Việt</label>
        <select id="narration-voice" value={voice} onChange={e=>setVoice(e.target.value)}>
-        <option value="">Hải Đăng · mặc định</option>
+        <option value="">{skillId?'Theo hồ sơ khách hàng':'Hải Đăng · mặc định'}</option>
         {voices.map(v=><option key={v.id} value={v.id}>{v.name} — {v.description}</option>)}
        </select>
        <details className="voice-samples">
         <summary>Nghe thử {voices.length} giọng VieNeu</summary>
-        <VoiceSamples selected={voice||defaultVoice} onSelect={setVoice}/>
+        <VoiceSamples selected={voice||customerSkills.find(skill=>skill.id===skillId)?.settings?.voice||defaultVoice} onSelect={setVoice}/>
        </details>
       </div>
      )}
@@ -167,17 +183,15 @@ export default function Studio(){
    </div>
 
    <aside className="right stack">
-    <section className="panel">
-     <div className="sect-title"><span className="icon-tile"><Sparkles/></span><h2>Chế độ AI sáng tạo</h2><span className="ratio">{format==='video'?'9:16':'4:5'}</span></div>
-     <h3>Bố cục & hiệu ứng</h3>
-     <p>Tự do thiết kế đồ họa chuyển động (thẻ UI trượt, quét màu từ khóa, biểu đồ, khung ảnh thật) phù hợp ngành nghề và dữ kiện đầu vào.</p>
-     {format==='video'&&(
-      <>
-       <h3 style={{display:'flex',alignItems:'center',gap:6}}><Clock size={14}/> Thời lượng tối ưu cho {channel}</h3>
-       <p><b>{rule.idealMinSec}–{rule.idealMaxSec} giây</b> là gợi ý. AI tự chọn số cảnh và nhịp kể theo tư liệu; có thể yêu cầu độ dài riêng.</p>
-       <small>AI tự chọn cách dựng và kể chuyện. Đoạn kết mời thả tim và theo dõi {channelName||'kênh đã chọn'}.</small>
-      </>
-     )}
+    <section className="panel delivery-panel">
+     <div className="sect-title"><span className="icon-tile"><Sparkles/></span><h2>{format==='video'?'Video của bạn':'Bài viết của bạn'}</h2><span className="ratio">{format==='video'?'9:16':'4:5'}</span></div>
+     <div className="delivery-platform">Dành cho <b>{channel}</b></div>
+     <ul className="delivery-list">
+      <li><FileText/><span>Nội dung & kịch bản</span><Check/></li>
+      <li><Layers/><span>{format==='video'?'Hình ảnh & chuyển động':'Thiết kế hình ảnh'}</span><Check/></li>
+      {format==='video'&&<><li><AudioLines/><span>Giọng đọc tiếng Việt</span><Check/></li><li><Music2/><span>Nhạc nền & âm thanh</span><Check/></li></>}
+      <li><Download/><span>{format==='video'?'Video MP4':'Hình PNG & nội dung bài viết'}</span><Check/></li>
+     </ul>
     </section>
    </aside>
   </div>

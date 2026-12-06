@@ -1,0 +1,4 @@
+{
+ "compilerOptions":{"strict":true,"skipLibCheck":true,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","noEmit":true,"esModuleInterop":true,"typeRoots":["../backend/node_modules/@types"]},
+ "include":["*.ts"]
+}

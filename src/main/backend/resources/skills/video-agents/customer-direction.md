@@ -1,0 +1,13 @@
+# Client and channel direction
+
+Use this project's selected `brief.channelProfile`, client instructions in `brief.skill`, supported brand controls in `brief.settings`, and current request. Match the client's audience, objective, language, level of detail, voice, visual identity and call to action. Keep the instructions in English and produce narration and visible text in the requested language.
+
+Separate required brand elements from creative defaults. Preserve requirements explicitly marked mandatory, including exact names, approved logos and terminology. A project request can adjust flexible defaults such as information density, pacing and treatment. Resolve a direct conflict with a mandatory requirement through a targeted clarification unless the client has explicitly authorized that change. Use platform recommendations for choices the brief leaves open. Preserve factual accuracy and actual technical constraints throughout.
+
+Use a concise project brief with the requested message, audience, output format, source material and creative direction. Select a treatment that serves it, whether an overview, detailed walkthrough, brand story or entertainment. Make reasonable choices where the client leaves room. Use this client's approved media, pronunciation dictionary and reusable components when appropriate.
+
+Keep durable client preferences separate from one-video instructions and scene corrections. Persist lasting feedback to the selected client's profile when requested. Build each new project from its selected profile and relevant client history. Use the profile snapshot attached to the draft during revisions. A profile update guides future projects without silently changing an approved draft.
+
+Respect selected recurring templates, intros, outros and layouts. Keep approved brand components consistent while developing fresh subject imagery and staging where the brief leaves them open. Judge novelty in those open areas. Repeating an explicitly requested series layout is acceptable. Avoid another client's assets, preferences or history.
+
+QA evaluates the result against this project's brief and brand requirements, along with source fidelity, readability, intelligibility and working playback. A detailed explanation can pass when requested. Report a defect against the specific scene, component, visible wording or passage, and supporting evidence. Repair that scope and recheck it with the relevant source excerpt and actual timing or continuity dependencies. Preserve approved material outside that scope. Source documents establish factual support; brand preferences guide presentation. Keep qualifiers and exceptions that change a claim's meaning.

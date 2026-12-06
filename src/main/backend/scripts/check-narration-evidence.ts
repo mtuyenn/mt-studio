@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
-import {readFile,writeFile} from 'node:fs/promises';
-import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {narrationTiming} from '../src/services/narrationTiming';
 import {resolveCue,type NarrationCue} from '../../../shared/narration';
-const root=path.resolve('../../../storage/l4-voiced-pilot/timing');
-const fixture=JSON.parse(await readFile(path.join(root,'normal-result.json'),'utf8'));
-const {spoken,frames,timingEvidence:e}=fixture.result;
-const wav=await readFile(fixture.file);
+const hash=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
+const texts=['Cơ quan thuế hướng dẫn doanh nghiệp.','Không phải nộp hồ sơ.','Đến hết ngày 30/6/2028.'];
+const spoken=texts.join(' '),rate=8000,pcm=Buffer.alloc(rate*2*3);
+for(let i=0;i<pcm.length/2;i++)pcm.writeInt16LE(Math.round(Math.sin(i*.1)*1000),i*2);
+const header=Buffer.alloc(44);header.write('RIFF');header.writeUInt32LE(36+pcm.length,4);header.write('WAVEfmt ',8);header.writeUInt32LE(16,16);header.writeUInt16LE(1,20);header.writeUInt16LE(1,22);header.writeUInt32LE(rate,24);header.writeUInt32LE(rate*2,28);header.writeUInt16LE(2,32);header.writeUInt16LE(16,34);header.write('data',36);header.writeUInt32LE(pcm.length,40);
+const wav=Buffer.concat([header,pcm]),frames=90;
+const e={version:'vieneu-utterances-v1',spoken,sampleRate:rate,samples:rate*3,pcmHash:hash(pcm),utterances:texts.map((text,i)=>({text,startSample:i*rate,endSample:(i+1)*rate,pcmHash:hash(pcm.subarray(i*rate*2,(i+1)*rate*2))}))};
+const fixture={audioHash:hash(wav)};
 const valid=narrationTiming(spoken,wav,frames,[],e);
 assert.ok(valid.cues.every(c=>c.provenance==='verified-anchor'&&c.granularity==='utterance'));
 assert.equal(valid.audioHash,fixture.audioHash);
@@ -36,5 +39,4 @@ assert.equal(resolveCue([{...native[0],audioHash:'a'},{...native[1],audioHash:'b
 const date=resolveCue(valid.cues,'Đến hết ngày 30/6/2028');
 assert.equal(date?.provenance,'verified-anchor');assert.equal(date?.audioHash,fixture.audioHash);assert.ok(date?.anchor);
 assert.equal(resolveCue(valid.cues,'30/6/2028')?.provenance,'estimate');assert.equal(resolveCue(valid.cues,'30/6/2028')?.anchor,undefined);
-await writeFile(path.join(root,'evidence-check.json'),JSON.stringify({audioHash:fixture.audioHash,date,rejected,nativePreserved:preserved.cues,nativeIsFixture:true},null,2));
 console.log('PASS actual PCM evidence, unavailable/transcript-only/changed/stale evidence -> estimates; exact native boundaries retained');

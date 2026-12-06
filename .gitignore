@@ -7,3 +7,5 @@ storage/
 target/
 *.tsbuildinfo
 .venv-voice/
+__pycache__/
+*.py[cod]

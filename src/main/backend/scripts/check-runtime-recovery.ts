@@ -10,7 +10,7 @@ mock.module('../src/services/agents/cli.ts',{exports:{model:'fixture-runtime',as
 }}});
 mock.module('../src/services/sceneContent.ts',{exports:{
  checkSceneContent:async()=>{if(++audits===1)throw Error('audit interrupted');return {pass:true,issues:[]}},
- contentKey:()=>'',sceneWords:()=>[]
+ contentKey:()=>'',sceneWords:()=>[],sceneContentContext:()=>undefined
 }});
 const {repairRenderFailure}=await import('../src/services/roughCut');
 const {RangeRenderError}=await import('../src/services/renderRanges');
@@ -25,21 +25,25 @@ const error=new RangeRenderError(['scene-1'],0,0,Error('inputRange must contain 
 try{
  await db.query("INSERT INTO drafts(id,format,channel,template,topic) VALUES (?,'video','TikTok','auto','[TEST] runtime repair recovery')",[id]);
  await db.query("INSERT INTO jobs(draft_id,status,plan,state,events) VALUES (?,'failed',?,?,JSON_ARRAY())",[id,JSON.stringify(plan),JSON.stringify(initial)]);
- await assert.rejects(repairRenderFailure(await detail(id),error),/audit interrupted/);
+ await repairRenderFailure(await detail(id),error,'propose');
+ await assert.rejects(repairRenderFailure(await detail(id),error,'audit'),/audit interrupted/);
  let d=await detail(id);assert.equal(d.state.renderrepairs[0].status,'proposed');assert.equal(calls,1);
  const staleSource={...d,sources:[{id:99,kind:'text',label:'new',extracted:'Changed source'}]};
  assert.equal(await hasRuntimeRecovery(d),true);assert.equal(await hasRuntimeRecovery(staleSource),false);
  assert.equal(await hasRuntimeRecovery({...d,brand:{...d.brand,voice:'changed'}}),false);
- await repairRenderFailure(d,error);
+ await repairRenderFailure(d,error,'audit');
+ await repairRenderFailure(await detail(id),error,'apply');
  d=await detail(id);
  assert.equal(calls,1,'saved patch must be used after interrupted audit');
  assert.equal(d.state.renderrepairs[0].status,'applied');assert.ok(d.state.timeline.tracks.visual[0].tsx.includes('from={0}'));
  assert.equal(await hasRuntimeRecovery(d),true);
  await db.query('UPDATE jobs SET plan=?,state=? WHERE draft_id=?',[JSON.stringify(plan),JSON.stringify(initial),id]);
  patchMode='invalid';
- await repairRenderFailure(await detail(id),error);
- await repairRenderFailure(await detail(id),error);
- await assert.rejects(repairRenderFailure(await detail(id),error),/sau hai lượt/);
+ await repairRenderFailure(await detail(id),error,'propose');
+ await repairRenderFailure(await detail(id),error,'audit');
+ await repairRenderFailure(await detail(id),error,'propose');
+ await repairRenderFailure(await detail(id),error,'audit');
+ await assert.rejects(repairRenderFailure(await detail(id),error,'propose'),/sau hai lượt/);
  d=await detail(id);assert.equal(d.state.renderrepairs.length,2);assert.ok(d.state.renderrepairs.every(a=>a.status==='rejected'));assert.deepEqual(d.state.timeline,timeline);
  console.log('PASS DB repair proposal survives interrupted audit without another AI call; changed source/voice invalidate recovery; invalid patches retain original timeline and stop at two attempts. AI decisions are fixtures.');
 }finally{

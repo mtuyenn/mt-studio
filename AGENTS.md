@@ -1,3 +1,7 @@
+## Client-specific video production
+
+Apply [customer-video-direction](.agents/skills/customer-video-direction/SKILL.md) when handling client feedback or changing video production roles. Scope presentation preferences and review criteria to the selected client, channel and current project.
+
 <!-- seatworks:begin (written by Seatworks; edit outside this block, it is replaced whole) -->
 ## Working rules
 

@@ -1,3 +1,4 @@
+import './isolation';
 import React from 'react';
 import {Composition,registerRoot} from 'remotion';
 import {StudioComposition,type StudioProps} from './Composition';

@@ -1,0 +1,10 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {request,send,errorText} from '../lib/api';
+type Status={latest:string|null;running:boolean;independentDestination:string|null;independentVerified:boolean;lastError?:string|null;progress?:{phase:string;sentBytes:number;totalBytes:number}|null;manifest:{created:string}|null};
+export default function BackupStatus(){
+ const [status,set]=useState<Status|null>(null),[busy,work]=useState(false),[error,report]=useState('');
+ useEffect(()=>{let live=true;request<Status>('/backups').then(v=>{if(live)set(v);}).catch(e=>{if(live)report(errorText(e));});return()=>{live=false;};},[]);
+ useEffect(()=>{if(!status?.running)return;const timer=setInterval(()=>request<Status>('/backups').then(set).catch(e=>report(errorText(e))),3000);return()=>clearInterval(timer);},[status?.running]);
+ return <section className="panel"><h2>Sao lưu dự án</h2><button className="subtle" disabled={busy} onClick={()=>request<Status>('/backups').then(set).catch(e=>report(errorText(e)))}>Kiểm tra trạng thái</button>{(error||status?.lastError)&&<p role="alert" className="error">{error||status?.lastError}</p>}{status?.running&&<p role="status">{status.progress?.phase==='uploading'&&status.progress.totalBytes?'Đang chuyển bản mã hóa: '+Math.floor(status.progress.sentBytes/status.progress.totalBytes*100)+'%':'Đang sao lưu…'}</p>}<p>{status?.manifest?'Bản gần nhất: '+new Date(status.manifest.created).toLocaleString('vi-VN'):status?'Chưa có bản sao lưu.':'Đang kiểm tra…'}</p><p>Hệ thống sao lưu database và tài nguyên dự án hằng ngày khi máy nhàn. Mỗi bản được kiểm tra hash trước khi hoàn tất.</p>{status&&!status.independentVerified&&<p className="error">Bản độc lập chưa được xác minh. Kiểm tra kết nối và nơi sao lưu để bảo vệ khi ổ máy hỏng.</p>}<button className="primary fit" disabled={busy||status?.running} onClick={async()=>{work(true);report('');try{await send('/backups',{});set(await request<Status>('/backups'));}catch(e){report(errorText(e));}finally{work(false);}}}>{busy?'Đang sao lưu…':'Sao lưu ngay'}</button></section>;
+}

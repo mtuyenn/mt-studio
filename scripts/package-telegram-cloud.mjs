@@ -1,0 +1,20 @@
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+import {mkdir,readFile,writeFile,copyFile} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const require=createRequire(path.join(root,'src/main/backend/package.json'));
+const {build}=require('esbuild'),{parse}=require('dotenv');
+const folder=path.join(root,'target/mt-studio-telegram-cloud');await mkdir(folder,{recursive:true});
+let old={};try{old=parse(await readFile(path.join(folder,'.env'),'utf8'));}catch{}
+const local=parse(await readFile(path.join(root,'src/main/backend/.env'),'utf8'));
+const token=local.TELEGRAM_BOT_TOKEN;if(!token)throw Error('Chưa có TELEGRAM_BOT_TOKEN trong backend/.env.');
+const key=old.TELEGRAM_BRIDGE_KEY||randomBytes(32).toString('hex');
+await build({entryPoints:[path.join(root,'src/main/gateway/main.ts')],outfile:path.join(folder,'gateway.mjs'),bundle:true,platform:'node',format:'esm',target:'node24',nodePaths:[path.join(root,'src/main/backend/node_modules')],sourcemap:false,legalComments:'eof'});
+await writeFile(path.join(folder,'.env'),`TELEGRAM_BOT_TOKEN=${JSON.stringify(token)}\nTELEGRAM_BRIDGE_KEY=${JSON.stringify(key)}\nTELEGRAM_DATA_DIR=./data\nTELEGRAM_BRIDGE_PORT=4411\n`,{mode:0o600});
+for(const name of ['run.sh','supervisor.mjs','ssh-relay.mjs'])await copyFile(path.join(root,'src/main/gateway',name),path.join(folder,name));
+await copyFile(path.join(root,'src/main/gateway/README.txt'),path.join(folder,'README.txt'));
+await writeFile(path.join(root,'target/telegram-cloud.local.env'),`TELEGRAM_BRIDGE_URL=http://127.0.0.1:4411\nTELEGRAM_BRIDGE_KEY=${JSON.stringify(key)}\n`,{mode:0o600});
+console.log('Đã đóng gói:',folder);
+console.log('Khóa và token được lưu trong tệp .env; không in ra màn hình. Chưa đổi chế độ bot đang chạy.');

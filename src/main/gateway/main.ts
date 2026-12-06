@@ -1,0 +1,11 @@
+import path from 'node:path';
+import {createGateway} from './server';
+const token=process.env.TELEGRAM_BOT_TOKEN,key=process.env.TELEGRAM_BRIDGE_KEY;
+if(!token||!key)throw Error('Thiếu TELEGRAM_BOT_TOKEN hoặc TELEGRAM_BRIDGE_KEY trong .env.');
+const app=await createGateway({root:path.resolve(process.env.TELEGRAM_DATA_DIR||'data'),token,key});
+const port=Number(process.env.TELEGRAM_BRIDGE_PORT||4411);
+if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Cổng gateway không hợp lệ.');
+await new Promise<void>((resolve,reject)=>{app.server.once('error',reject);app.server.listen(port,'127.0.0.1',resolve);});
+app.startPolling();
+console.log('MT Studio Telegram gateway: 127.0.0.1:'+port+'; chờ máy Studio ghép nối nếu đây là lần đầu.');
+for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>{void app.close().then(()=>process.exit(0));});

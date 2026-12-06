@@ -9,7 +9,6 @@
     "migrate": "tsx src/config/migrate.ts",
     "start": "tsx src/server.ts",
     "test": "node scripts/test-workflow.mjs",
-    "assets": "node scripts/template-assets.mjs && tsx scripts/template-audio.ts",
     "audio": "node scripts/install-audio.mjs",
     "test:live": "node scripts/smoke.mjs"
   },
@@ -34,9 +33,12 @@
     "multer": "^2.5.0",
     "mysql2": "^3.24.6",
     "playwright-core": "1.65.1",
+    "quickjs-emscripten": "0.32.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "remotion": "4.0.547",
+    "ssh2": "1.17.0",
+    "three": "0.187.0",
     "tsx": "^4.23.15",
     "typescript": "5.9.3",
     "zod": "^4.6.7"
@@ -46,6 +48,8 @@
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.10",
     "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0"
+    "@types/react-dom": "^19.3.0",
+    "@types/ssh2": "1.15.6",
+    "@types/three": "0.187.0"
   }
 }

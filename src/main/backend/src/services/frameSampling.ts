@@ -16,6 +16,13 @@ export function reviewTiming(clip:Clip){
  const cues=clip.cues||[];
  return {cues:cues.filter(c=>coarse.has(c.granularity||'')),referencedCues:[...phrases].flatMap(phrase=>{const cue=resolveCue(cues,phrase);return cue?[cue]:[];}),estimatedTokenCount:cues.filter(c=>c.granularity==='token').length,wordCueCount:cues.filter(c=>c.granularity==='word'||!c.granularity).length};
 }
+export function mixedSceneTiming(clip:Clip,music:Clip[]){
+ const end=clip.start+clip.duration;
+ const mixedEffects=music.filter(effect=>effect.sfx&&effect.duration>0&&effect.start<end&&effect.start+effect.duration>clip.start)
+  .map(effect=>({label:effect.label,phrase:effect.cuePhrase,startFrame:effect.start,localStartFrame:effect.start-clip.start,
+   frames:effect.duration,volume:effect.volume,alignment:effect.cueTiming?.provenance}));
+ return {...reviewTiming(clip),mixedEffects};
+}
 export function cueReviewFrames(clip:Clip,fps=30){
  const timing=reviewTiming(clip),cues=clip.cues||[];
  // A word boundary alone does not establish a visual change. Sample coarse

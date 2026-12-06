@@ -7,6 +7,7 @@ import {exportVersion} from '../src/services/render';
 import {db} from '../src/config/db';
 import {video} from '../src/services/video';
 import {applyTimelineEdit} from '../src/services/chatEdit';
+import {renderTestFixture} from './review-fixture';
 
 try {
   const profile = configureChannelProfile(defaultChannelProfile)!;
@@ -33,7 +34,7 @@ try {
   const plan:Plan = {engine:'fixture',warning:'',angle:'',caption:'',facts:[],price:'',cta:'',musicMood:'none',scenes:[{sceneId:'body',line:'',source:null,durationSeconds:1}]};
   const assembled = await video(defaultSettings,'TikTok','auto',plan,[],async()=>{},profile);
   assert.equal(assembled.tracks.visual.at(-1)!.scene,'channel-outro');
-  const edited = await applyTimelineEdit({format:'video',channel:'TikTok',channelProfile:profile,brand:defaultSettings} as Parameters<typeof applyTimelineEdit>[0],assembled,'',{summary:'fixture',edits:[{scene:'body',background:'#ffffff'}]},'Change body background');
+  const edited = await applyTimelineEdit({format:'video',channel:'TikTok',channelProfile:profile,brand:defaultSettings} as Parameters<typeof applyTimelineEdit>[0],assembled,'',{summary:'fixture',edits:[{scene:'body',background:'#ffffff'}]},'Change body background',{});
   assert.equal(edited.timeline.tracks.visual.filter(c=>c.scene==='channel-outro').length,1);
   assert.equal(edited.timeline.tracks.voice.at(-1)!.text,profile.outro.narration);
   const other = await video(defaultSettings,'TikTok','auto',plan,[],async()=>{},configureChannelProfile({name:'Other channel',topic:''}));
@@ -46,8 +47,9 @@ try {
       preview.tracks[track] = preview.tracks[track].filter(c=>c.scene==='channel-outro');
       for (const clip of preview.tracks[track]) clip.start -= 30;
     }
-    const file = await exportVersion({id:0,number:0,caption:'Channel outro check',timeline:preview,approved:0,created:''});
-    console.log('OUTRO_PREVIEW',file);
+    const fixture=await renderTestFixture();
+    try{await exportVersion({id:0,number:0,caption:'Channel outro check',timeline:preview,approved:0,created:''},'final',undefined,fixture.owner);}
+    finally{await fixture.close();}
   }
 } finally {
   await db.end();

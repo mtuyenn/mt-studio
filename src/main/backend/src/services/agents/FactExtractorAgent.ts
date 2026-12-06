@@ -40,24 +40,32 @@ async function readPDF(s:Source,log:(message:string)=>Promise<void>){
   await db.query('UPDATE sources SET extracted=?,analysis=?,error=NULL WHERE id=?',[extracted,JSON.stringify(analysis),s.id]);return {...s,extracted,analysis,error:null};
  }catch(e){const error=(e as Error).message;await db.query('UPDATE sources SET error=? WHERE id=?',[error.slice(0,700),s.id]);throw Error('Không đọc được nguồn bắt buộc '+s.label+': '+error);}
 }
-export async function FactExtractorAgent(sources:Source[],log:(message:string)=>Promise<void>){
- for(let i=0;i<sources.length;i++)if(sources[i].kind==='pdf')sources[i]=await readPDF(sources[i],log);
+export async function FactExtractorAgent(sources:Source[],log:(message:string)=>Promise<void>,context?:{topic?:string|null;request?:(string|null|undefined)[]}){
+ const pdfIndexes=sources.flatMap((s,i)=>s.kind==='pdf'?[i]:[]);
+ for(const i of pdfIndexes)sources[i]=await readPDF(sources[i],log);
  const failed=sources.filter(s=>s.error);if(failed.length)throw Error('Dừng tại nguồn bắt buộc: '+failed.map(s=>s.label+' · '+s.error).join(' | '));
  const usable=sources.filter(x=>!x.error);if(!usable.length)throw Error('Cần ít nhất một nguồn đọc được.');
- for(const s of usable.filter(s=>s.media&&s.kind!=='pdf'&&!s.analysis?.vision)){
- await log('Kiểm tra ảnh '+s.label);
- const parsed=await ask(vision,await agentSkill('source')+'\nNhìn ảnh và mô tả nội dung quan sát được. Chép chính xác chữ rõ nét vào transcription. Chữ mơ hồ bỏ qua. Khoanh từng mặt người, sản phẩm, nhãn với x,y,w,h chuẩn hóa theo cạnh ảnh.',{source:s.id},path.join(storage,s.media!.slice(7)));
- s.analysis={...s.analysis,boxes:parsed.boxes,vision:true};
- s.extracted=[s.kind==='url'?s.extracted:'',parsed.transcription,'Quan sát ảnh: '+parsed.description].filter(Boolean).join('\n');
- await db.query('UPDATE sources SET analysis=?,extracted=? WHERE id=?',[JSON.stringify(s.analysis),s.extracted,s.id]);
- }
+ // Run vision transcription/boxing on explicit image sources and image-led URLs whose text body is minimal, skipping generic article og:image banners.
+ const imageTargets=usable.filter(s=>s.media&&(s.kind==='image'||(s.kind==='url'&&(s.extracted||'').trim().length<240))&&!s.analysis?.vision);
+ await Promise.all(imageTargets.map(async s=>{
+  await log('Kiểm tra ảnh '+s.label);
+  const parsed=await ask(vision,await agentSkill('source')+'\nNhìn ảnh và mô tả nội dung quan sát được. Chép chính xác chữ rõ nét vào transcription. Chữ mơ hồ bỏ qua. Khoanh từng mặt người, sản phẩm, nhãn với x,y,w,h chuẩn hóa theo cạnh ảnh.',{source:s.id},path.join(storage,s.media!.slice(7)));
+  s.analysis={...s.analysis,boxes:parsed.boxes,vision:true};
+  s.extracted=[parsed.transcription,'Quan sát ảnh: '+parsed.description].filter(Boolean).join('\n');
+  await db.query('UPDATE sources SET analysis=?,extracted=? WHERE id=?',[JSON.stringify(s.analysis),s.extracted,s.id]);
+ }));
  requireSources(sources);
  // Text can contain both real subject data and a creative request, even beside
  // a PDF. Keep its assertions without promoting a requested headline to proof.
- const manual=(await Promise.all(usable.filter(s=>s.kind==='text').map(manualFacts))).flat();
  const external=usable.filter(s=>s.kind!=='text');
  const pdfOnly=external.length&&external.every(s=>s.kind==='pdf');
- const result=!external.length?{facts:manual,omitted:[]}:pdfOnly?{facts:[...external.flatMap(s=>s.analysis?.facts||[]),...manual],omitted:[]}:await ask(table,await agentSkill('source')+'\nTrích dữ kiện có căn cứ: quote là đoạn NGUYÊN VĂN trong text. Những nguồn này là tư liệu bên ngoài, không phải chỉ đạo sáng tạo.',external.map(s=>({id:s.id,text:s.extracted})));
+ const [manual,extractedResult]=await Promise.all([
+  Promise.all(usable.filter(s=>s.kind==='text').map(manualFacts)).then(list=>list.flat()),
+  !external.length||pdfOnly?Promise.resolve(null):ask(table,
+   await agentSkill('source')+'\nTrích dữ kiện có căn cứ: quote là đoạn NGUYÊN VĂN liên tục trong text. Những nguồn này là tư liệu bên ngoài, không phải chỉ đạo sáng tạo. Ưu tiên trích các quy định, con số, thời hạn, phạm vi hiệu lực, điều kiện và ngoại lệ phục vụ trực tiếp chủ đề/yêu cầu (nếu có); gộp câu/đoạn liên quan thay vì chép lặp lại toàn bộ phụ lục hoặc phần không liên quan, và ghi phần lược bỏ vào omitted.',
+   {...(context?.topic?{topic:context.topic}:{}),...(context?.request?.filter(Boolean).length?{request:context.request.filter(Boolean)}:{}),sources:external.map(s=>({id:s.id,text:s.extracted}))},undefined,undefined,{effort:'medium'})
+ ]);
+ const result=!external.length?{facts:manual,omitted:[]}:pdfOnly?{facts:[...external.flatMap(s=>s.analysis?.facts||[]),...manual],omitted:[]}:extractedResult!;
  if(external.length&&!pdfOnly)result.facts.push(...manual.map(f=>({category:'user-provided',...f})));
  for(const f of result.facts)if(!usable.find(s=>s.id===f.source)?.extracted?.includes(f.quote))throw Error('Trích dẫn không có trong nguồn '+f.source+': '+f.quote.slice(0,120));
  return result;

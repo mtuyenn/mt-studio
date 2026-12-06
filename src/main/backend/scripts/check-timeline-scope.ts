@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {mock} from 'node:test';
+import {scopedTimelineClips,assertTimelineScope} from '../src/services/timelineScope';
+import type {TimelineState} from '../../../shared/types';
+const timeline={tracks:{visual:[{id:'A',scene:'A',tsx:'selected',start:0,duration:30},{id:'B',scene:'B',tsx:'NEVER_TRANSMIT_OTHER_CODE',start:30,duration:30}],voice:[]}} as unknown as TimelineState;
+const scoped=scopedTimelineClips(timeline,['A']);assert.equal(scoped.clips.length,1);assert.equal(scoped.context?.[0].scene,'B');assert.ok(!JSON.stringify(scoped).includes('NEVER_TRANSMIT_OTHER_CODE'));
+assert.ok(JSON.stringify(scopedTimelineClips(timeline)).includes('NEVER_TRANSMIT_OTHER_CODE'),'global edits retain full editing capability');
+assert.throws(()=>scopedTimelineClips(timeline,['missing']),/không tồn tại/);
+assert.throws(()=>scopedTimelineClips({...timeline,tracks:{...timeline.tracks,visual:[...timeline.tracks.visual,timeline.tracks.visual[0]]}},['A']),/nhiều clip/);
+for(const edit of [{summary:'',edits:[{scene:'B'}]},{summary:'',edits:[],caption:'Outside scope'},{summary:'',edits:[{scene:'A',operation:'remove' as const}]}])assert.throws(()=>assertTimelineScope(edit,['A']),/vượt phạm vi/);
+assertTimelineScope({summary:'',edits:[{scene:'A',replacements:[{search:'x',replace:'y'}]}]},['A']);
+console.log('PASS explicit scene scope excludes unrelated code, retains narrative context and blocks out-of-scope changes before assembly.');
+
+let packet:any;
+mock.module('../src/services/agents/cli.ts',{exports:{model:'scope-fixture',ask:async(schema:any,_guide:string,data:any)=>{packet=data;return schema.parse({summary:'Scoped fixture',edits:[{scene:'A',replacements:[{search:'selected',replace:'updated'}]}]});}}});
+const {requestTimelineEdit}=await import('../src/services/chatEdit');
+const d={state:{request:{targetScenes:['A']}},sources:[],skill:null,format:'video',channel:'TikTok',plan:null} as any;
+await requestTimelineEdit(d,timeline,'Caption','Fix A');
+assert.equal(packet.scenes.length,1);assert.ok(packet.otherSceneContext.some((s:any)=>s.scene==='B'));assert.ok(!JSON.stringify(packet).includes('NEVER_TRANSMIT_OTHER_CODE'));
+console.log('PASS actual proposal packet supplies only selected code to the model, with summaries for neighboring scenes.');

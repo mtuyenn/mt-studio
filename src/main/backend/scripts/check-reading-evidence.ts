@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {readingChecks,readingFrames,readingIssues} from '../src/services/readingEvidence';
+import type {Plan,TimelineState} from '../../../shared/types';
+const timeline={format:'video',fps:30,tracks:{visual:[{scene:'summary',start:835,duration:180}]}} as TimelineState;
+const plan={scenes:[{sceneId:'summary',screenText:['Gửi đường dẫn tài liệu']}]} as Plan;
+const checks=readingChecks(timeline,plan);
+const samples=[960,980,1000,1014].map(frame=>({scene:'summary',frame}));
+assert.equal(checks[0].minFrames,38);
+assert.equal(readingIssues(timeline,plan,checks,[{scene:1,labelIndex:0,frames:[1000,1014]}],samples).length,1,'half a second before outro must fail');
+assert.equal(readingIssues(timeline,plan,checks,[{scene:1,labelIndex:0,frames:[960,1000]}],samples).length,0);
+assert.equal(readingIssues(timeline,plan,checks,[{scene:1,labelIndex:0,frames:[950,1014]}],samples).length,1,'invented frames cannot establish a readable hold');
+assert.equal(readingIssues(timeline,plan,checks,[],samples).length,1,'an omitted reading check cannot pass');
+assert.equal(readingChecks(timeline,plan,new Set(['another-scene'])).length,0);
+assert.deepEqual(readingChecks({...timeline,format:'post'},plan),[]);
+assert.ok(readingFrames(timeline,checks).includes(1014-38));
+console.log('PASS reading gate blocks a half-second recap and fabricated frames, accepts sufficient sampled hold, and scopes repairs to changed video scenes.');

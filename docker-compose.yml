@@ -1,6 +1,13 @@
 services:
   mysql:
     image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+    # Local standalone database: no replication or point-in-time recovery consumer.
+    command: ["--skip-log-bin"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "127.0.0.1:3307:3306"
     environment:
@@ -31,6 +38,7 @@ services:
       - TZ=Asia/Ho_Chi_Minh
       - N8N_SECURE_COOKIE=false
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - EXECUTIONS_TIMEOUT_MAX=7200
       - N8N_STUDIO_TOKEN=${N8N_STUDIO_TOKEN}
       - EXECUTIONS_DATA_SAVE_ON_SUCCESS=none
       - EXECUTIONS_DATA_PRUNE=true

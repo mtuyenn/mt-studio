@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import {writeFile} from 'node:fs/promises';
 import {renderStill,selectComposition} from '@remotion/renderer';
 import {compositionBundle} from '../src/services/render';
 import {compileScene,patchScene} from '../src/services/sceneCode';
@@ -31,7 +30,6 @@ try{
  const changed=await renderStill({serveUrl,composition:changedComposition,inputProps,frame:45,scale:1/3});
  const later=await renderStill({serveUrl,composition:changedComposition,inputProps,frame:90,scale:1/3});
  assert.ok(original.buffer&&changed.buffer&&later.buffer);
- await writeFile('../../../target/scene-tools-before.png',original.buffer);await writeFile('../../../target/scene-tools-after.png',changed.buffer);await writeFile('../../../target/scene-tools-later.png',later.buffer);
  assert.ok(!original.buffer.equals(changed.buffer),'A targeted color patch did not change rendered pixels');
  assert.ok(!changed.buffer.equals(later.buffer),'Transition did not reach the next panel');
  console.log('PASS actual frame renders: Remotion annotation, text measurement, paths, wipe transition and targeted source patch; all direction files loaded');

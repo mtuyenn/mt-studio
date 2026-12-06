@@ -1,0 +1,302 @@
+import assert from 'node:assert/strict';
+import {mock} from 'node:test';
+import {createServer} from 'node:http';
+import {execFileSync} from 'node:child_process';
+import {mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {db as actualDB,storage,Problem,origin,port} from '../src/config/db';
+import {ffmpeg} from '../src/config/media';
+
+// Real isolated MySQL tables and MP4 bytes; only Telegram's remote HTTP is simulated.
+const prefix='tele_'+crypto.randomUUID().replaceAll('-','').slice(0,12)+'_';
+const tables=['draft_revisions','publication_attempts','drafts','jobs','sources','skill','telegram_customers','telegram_orders','telegram_state','telegram_updates','telegram_outbox','telegram_deliveries','telegram_edits','telegram_feedback','customer_assets'];
+const sql=(q:string)=>q.replace(/\b(draft_revisions|publication_attempts|drafts|jobs|sources|skill|telegram_customers|telegram_orders|telegram_state|telegram_updates|telegram_outbox|telegram_deliveries|telegram_edits|telegram_feedback|customer_assets)\b/g,n=>prefix+n);
+const db:any={query:(q:string,args?:unknown[])=>actualDB.query(sql(q),args),getConnection:async()=>{
+ const cx=await actualDB.getConnection();return {query:(q:string,args?:unknown[])=>cx.query(sql(q),args),beginTransaction:()=>cx.beginTransaction(),commit:()=>cx.commit(),rollback:()=>cx.rollback(),release:()=>cx.release()};
+}};
+const rows=async<T=any>(q:string,args:unknown[]=[],cx:any=db):Promise<T[]>=>{const [v]=await cx.query(q,args);return v as T[];};
+const transaction=async<T>(fn:(cx:any)=>Promise<T>)=>{const cx=await db.getConnection();try{await cx.beginTransaction();const v=await fn(cx);await cx.commit();return v;}catch(e){await cx.rollback();throw e;}finally{cx.release();}};
+mock.module('../src/config/db.ts',{exports:{db,rows,transaction,storage,Problem,origin,port}});
+
+const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK1kAAAAASUVORK5CYII=','base64');
+let uploads=0,documents=0,downloads=0,mode:'ok'|'reject'|'drop'='ok',lastUpload=Buffer.alloc(0),lastDocument=Buffer.alloc(0);
+const server=createServer(async(req,res)=>{
+ if(req.url?.startsWith('/file/')){downloads++;res.end(image);return;}
+ const parts:Buffer[]=[];for await(const part of req)parts.push(Buffer.from(part));const body=Buffer.concat(parts);
+ if(req.url?.endsWith('/sendDocument')){documents++;lastDocument=body;res.end(JSON.stringify({ok:true,result:{message_id:124}}));return;}
+ if(req.url?.endsWith('/sendVideo')){
+  uploads++;lastUpload=body;
+  if(mode==='drop'){req.socket.destroy();return;}
+  if(mode==='reject'){res.writeHead(403,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:false,description:'Forbidden: bot was blocked by the user'}));return;}
+  res.end(JSON.stringify({ok:true,result:{message_id:123}}));return;
+ }
+ if(req.url?.endsWith('/getFile'))res.end(JSON.stringify({ok:true,result:{file_path:'photos/fixture.png',file_size:image.length}}));
+ else res.end(JSON.stringify({ok:true,result:true}));
+});
+server.listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));
+const remote='http://127.0.0.1:'+(server.address() as any).port;
+const {TelegramApi}=await import('../src/services/telegramApi');
+const {processTelegramUpdate,flushTelegramOutbox}=await import('../src/services/telegramBot');
+const {maintainTelegramCare,replyTelegramSupport}=await import('../src/services/telegramCare');
+const {approveTelegramOrder,telegramCustomerAccess,telegramCustomerProfile,telegramOrder,telegramDashboard}=await import('../src/models/telegram');
+const {customerWorkspace,saveCustomerProfile,keepOrderAsset,ownedCustomerAssets}=await import('../src/services/customerAssets');
+const {telegramHistory}=await import('../src/services/telegramHistory');
+const {customerDeliveryBundle}=await import('../src/services/deliveryBundle');
+const {claimJob}=await import('../src/jobs/queue');
+const {sendTelegramVideo,telegramVideo,confirmTelegramDelivery}=await import('../src/services/telegramDelivery');
+const {putSkill,detail,draftStatus}=await import('../src/models/studio');
+const {fileIdentity}=await import('../src/services/artifacts');
+const {removeUnused}=await import('../src/services/retention');
+const {defaultVoice}=await import('../../../shared/voices');
+const client=new TelegramApi('fixture-token',remote);
+const user=7000000000+Math.floor(Math.random()*100000000),other=user+1;
+let updateId=1;const assetFiles:string[]=[],createdTables:string[]=[];
+const file=path.join(storage,'exports',prefix+'video.mp4');
+function message(id:number,text:string,extra:any={}){return {update_id:updateId++,message:{chat:{id,type:'private'},from:{id,first_name:'Fixture '+id},text,...extra}};}
+function callback(id:number,data:string){return {update_id:updateId++,callback_query:{id:'callback-'+updateId,from:{id,first_name:'Fixture '+id},data,message:{message_id:123,chat:{id,type:'private'}}}};}
+const count=async(table:string)=>(await rows<{n:number}>('SELECT COUNT(*) n FROM '+table))[0].n;
+const latestReply=async(id:number)=>(await rows('SELECT payload FROM telegram_outbox WHERE chat_id=? ORDER BY id DESC LIMIT 1',[String(id)]))[0].payload;
+try{
+ for(const table of tables){await actualDB.query('CREATE TABLE '+prefix+table+' LIKE '+table);createdTables.push(table);}
+ await db.query('INSERT INTO telegram_state(id) VALUES(1)');
+ const pendingContact=String(user+1000),blockedContact=String(user+1001);
+ await db.query("INSERT INTO telegram_customers(user_id,chat_id,name,access) VALUES (?,?,?,'pending'),(?,?,?,'blocked')",[pendingContact,pendingContact,'Legacy pending',blockedContact,blockedContact,'Existing blocked']);
+ for(const statement of (await readFile('migrations/015_telegram_open_access.sql','utf8')).split(';').filter(x=>x.trim()))await db.query(statement);
+ assert.equal((await rows('SELECT access FROM telegram_customers WHERE user_id=?',[pendingContact]))[0].access,'allowed');
+ assert.equal((await rows('SELECT access FROM telegram_customers WHERE user_id=?',[blockedContact]))[0].access,'blocked','opening intake preserves explicit Studio blocks');
+
+ await processTelegramUpdate(message(user,'/start'),client);
+ assert.equal((await rows('SELECT access FROM telegram_customers WHERE user_id=?',[String(user)]))[0].access,'allowed','new contacts can submit without customer approval');
+ assert.equal(await count('telegram_orders'),0);
+ await processTelegramUpdate(message(user,'/start'),client);const menuReply=await latestReply(user);
+ await processTelegramUpdate(callback(user,'help'),client);const helpReply=await latestReply(user);
+ await processTelegramUpdate(callback(user,'orders'),client);const ordersReply=await latestReply(user);
+ assert.notEqual(helpReply.text,menuReply.text,'help explains the steps rather than repeating the start menu');
+ assert.notEqual(ordersReply.text,menuReply.text,'orders display customer order status');
+ assert.ok(ordersReply.reply_markup.inline_keyboard.flat().some((b:any)=>b.callback_data==='orders'&&/Cập nhật/.test(b.text)),'orders provide a refresh action');
+ assert.ok(helpReply.reply_markup.inline_keyboard.flat().some((b:any)=>b.callback_data==='new'),'help leads to the intake workflow');
+ assert.equal(await count('telegram_orders'),0,'viewing help and orders does not create a request');
+ await processTelegramUpdate(callback(user,'new'),client);
+ const orderId=(await rows('SELECT id FROM telegram_orders'))[0].id;
+ assert.match((await latestReply(user)).text,/Bước 1\/4/);
+ assert.equal((await telegramOrder(orderId)).brief.channel,null,'there is no silently selected platform');
+ await processTelegramUpdate(callback(user,'submit:'+orderId),client);assert.equal((await telegramOrder(orderId)).status,'draft','old submit buttons cannot bypass platform selection');
+ await processTelegramUpdate(callback(user,'help'),client);
+ assert.ok((await latestReply(user)).reply_markup.inline_keyboard.flat().some((b:any)=>b.callback_data==='resume:'+orderId));
+ await processTelegramUpdate(callback(user,'resume:'+orderId),client);assert.match((await latestReply(user)).text,/Bước 1\/4/);
+ await processTelegramUpdate(callback(user,'new'),client);assert.equal(await count('telegram_orders'),1,'new offers to resume an unfinished request');
+ await processTelegramUpdate(callback(user,'platform:'+orderId+':Facebook'),client);
+ assert.equal((await telegramOrder(orderId)).brief.channel,'Facebook');assert.match((await latestReply(user)).text,/Bước 2\/4/);
+ await processTelegramUpdate(callback(user,'platform:'+orderId+':Invalid'),client);assert.equal((await telegramOrder(orderId)).brief.channel,'Facebook','unknown platforms cannot alter the request');
+ await processTelegramUpdate(message(user,'Facebook'),client);
+ const textUpdate=message(user,'Video giới thiệu dịch vụ thử nghiệm, ngắn khoảng 8 giây.');
+ await processTelegramUpdate(textUpdate,client);await processTelegramUpdate(textUpdate,client);
+ await processTelegramUpdate(callback(user,'menu'),client);assert.equal((await latestReply(user)).text,menuReply.text);
+ await processTelegramUpdate(callback(user,'resume:'+orderId),client);assert.match((await latestReply(user)).text,/Bước 3\/4/);
+ const photo=message(user,'',{photo:[{file_id:'fixture',file_size:image.length}],caption:'Ảnh của khách'});
+ assetFiles.push(path.join(storage,'uploads','telegram-'+photo.update_id+'-'+user+'.png'));
+ await processTelegramUpdate(photo,client);await processTelegramUpdate(photo,client);
+ assert.equal(downloads,1,'replayed updates do not download a file twice');
+ assert.deepEqual(await readFile(assetFiles[0]),image);
+ await processTelegramUpdate(callback(user,'review:'+orderId),client);
+ await processTelegramUpdate(callback(user,'help'),client);
+ await processTelegramUpdate(callback(user,'resume:'+orderId),client);assert.match((await latestReply(user)).text,/Bước 4\/4/);
+ assert.match((await latestReply(user)).text,/Nền tảng: Facebook/);
+ const originalBrief=(await telegramOrder(orderId)).brief;
+ await processTelegramUpdate(callback(user,'platforms:'+orderId),client);
+ await processTelegramUpdate(message(user,'threads'),client);
+ const changedBrief=(await telegramOrder(orderId)).brief;
+ assert.equal(changedBrief.channel,'Threads');assert.equal(changedBrief.text,originalBrief.text);assert.deepEqual(changedBrief.assets,originalBrief.assets);
+ await processTelegramUpdate(callback(user,'review:'+orderId),client);assert.match((await latestReply(user)).text,/Nền tảng: Threads/);
+ let order=await telegramOrder(orderId);assert.equal(order.brief.assets.length,1);
+ assert.equal(await removeUnused([assetFiles[0]]),0,'customer assets stay referenced before a draft exists');
+ await assert.doesNotReject(readFile(assetFiles[0]));
+ assert.equal(await count('drafts'),0);assert.equal(await count('jobs'),0);
+ const submit=callback(user,'submit:'+orderId);
+ await processTelegramUpdate(submit,client);await processTelegramUpdate(submit,client);
+ await processTelegramUpdate(callback(user,'submit:'+orderId),client);
+ assert.equal(await count('telegram_orders'),1);assert.equal((await telegramOrder(orderId)).status,'pending');
+ assert.equal(await count('jobs'),0,'submitting a request must not start production');
+ await processTelegramUpdate(message(other,'/start'),client);
+ await processTelegramUpdate(callback(other,'cancel:'+orderId),client);
+ assert.equal((await telegramOrder(orderId)).status,'pending','another customer cannot change this order');
+ await processTelegramUpdate(message(other,'/orders'),client);
+ const last=(await rows('SELECT payload FROM telegram_outbox WHERE chat_id=? ORDER BY id DESC LIMIT 1',[String(other)]))[0];
+ assert.match(last.payload.text,/chưa gửi yêu cầu/,'order listings are scoped to the requesting customer');
+ const profile={id:crypto.randomUUID(),name:'Fixture customer',instructions:'Only this client brand',settings:{name:'Fixture brand',voice:defaultVoice,color:'#123456'}};
+ await putSkill(profile);await telegramCustomerProfile(String(user),profile.id);
+ const approved=await Promise.all([approveTelegramOrder(orderId,{channelName:'Fixture brand'}),approveTelegramOrder(orderId,{channelName:'Fixture brand'})]);
+ assert.equal(approved[0].draftId,approved[1].draftId);assert.equal(await count('drafts'),1);assert.equal(await count('jobs'),1);
+ const draftId=approved[0].draftId,draft=await detail(draftId);
+ assert.equal(draft.channel,'Threads','the customer platform reaches the production draft instead of defaulting to TikTok');
+ assert.equal(draft.skill?.id,profile.id);assert.equal(draft.skill?.instructions,profile.instructions);
+ assert.equal(draft.channelProfile?.preset,'custom');assert.equal(draft.channelProfile?.outro,undefined);
+ assert.equal(draft.sources.length,2,'text and file reach the production input');
+ assert.equal(draft.brand.voice,defaultVoice);
+ const noProfileId=crypto.randomUUID();
+ await db.query("INSERT INTO telegram_orders(id,customer_id,status,brief) VALUES (?,?,'pending',?)",[noProfileId,String(user),JSON.stringify(order.brief)]);
+ const withoutProfile=await approveTelegramOrder(noProfileId,{channelName:'Separate brand',skillId:null});
+ assert.equal((await detail(withoutProfile.draftId)).skill,null,'owner can explicitly skip an assigned customer profile for one order');
+ const missingPlatform=crypto.randomUUID();
+ await db.query("INSERT INTO telegram_orders(id,customer_id,status,brief) VALUES (?,?,'pending',?)",[missingPlatform,String(user),JSON.stringify({...order.brief,channel:null})]);
+ await assert.rejects(approveTelegramOrder(missingPlatform,{channelName:'Fixture brand'}),(e:any)=>e.status===400);
+ assert.equal((await telegramOrder(missingPlatform)).draft_id,null);
+
+ const legacy=crypto.randomUUID(),legacyBrief={...order.brief,channel:'TikTok',text:'Existing content to preserve'};
+ await db.query("INSERT INTO telegram_orders(id,customer_id,status,brief) VALUES (?,?,'draft',?)",[legacy,String(user),JSON.stringify(legacyBrief)]);
+ await db.query('UPDATE telegram_customers SET conversation=? WHERE user_id=?',[JSON.stringify({orderId:legacy,step:'review'}),String(user)]);
+ const migration=await readFile('migrations/011_telegram_platform.sql','utf8');
+ await transaction(async cx=>{for(const statement of migration.split(';').map(s=>s.trim()).filter(s=>s&&!['START TRANSACTION','COMMIT'].includes(s)))await cx.query(statement);});
+ const migrated=await telegramOrder(legacy);
+ assert.equal(migrated.brief.channel,null);assert.equal(migrated.brief.text,legacyBrief.text);assert.deepEqual(migrated.brief.assets,legacyBrief.assets);
+ assert.equal((await telegramOrder(orderId)).brief.channel,'Threads','migration preserves submitted orders');
+ await processTelegramUpdate(callback(user,'resume:'+legacy),client);assert.match((await latestReply(user)).text,/Bước 1\/4/);
+ await processTelegramUpdate(message(user,'Facebook'),client);
+ assert.equal((await telegramOrder(legacy)).brief.channel,'Facebook');assert.equal((await telegramOrder(legacy)).brief.text,legacyBrief.text);
+ await processTelegramUpdate(message(user,'/cancel'),client);
+
+ await mkdir(path.dirname(file),{recursive:true});
+ execFileSync(ffmpeg,['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=0x123456:s=160x284:r=10:d=0.5','-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-shortest','-c:v','mpeg4','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',file],{windowsHide:true});
+ const hash=await fileIdentity(file),timeline={format:'video',channel:'TikTok',template:'auto',width:160,height:284,fps:10,color:'#123456',tracks:{visual:[],text:[],voice:[],music:[]}};
+ await db.query('UPDATE drafts SET output=?,export_path=? WHERE id=?',[JSON.stringify({id:1,number:1,caption:'Fixture',approved:1,timeline,finalized:{hash,frames:5}}),file,draftId]);
+ await db.query("UPDATE jobs SET status='done' WHERE draft_id=?",[draftId]);
+ await assert.rejects(sendTelegramVideo(orderId,2,client),(e:any)=>e.status===409);assert.equal(uploads,0);
+ await assert.rejects(sendTelegramVideo(orderId,1,client),(e:any)=>e.status===409&&/1080p/.test(e.message));assert.equal(uploads,0,'low resolution files cannot be delivered');
+ execFileSync(ffmpeg,['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=0x123456:s=1080x1920:r=30:d=0.5','-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-shortest','-c:v',...(process.platform==='win32'?['h264_mf','-hw_encoding','0','-pix_fmt','nv12']:['libx264','-pix_fmt','yuv420p']),'-c:a','aac','-movflags','+faststart',file],{windowsHide:true});
+ const hdHash=await fileIdentity(file),editableTimeline={...timeline,channel:'Threads',width:1080,height:1920,fps:30,tracks:{visual:[{id:'fixture-scene',scene:'intro',label:'Fixture',start:0,duration:15,offset:0,background:'#123456'}],text:[],voice:[],music:[]}};
+ await writeFile(file+'.json',JSON.stringify({quality:'final',frames:15,hash:hdHash}));
+ await db.query('UPDATE drafts SET output=? WHERE id=?',[JSON.stringify({id:1,number:1,caption:'Fixture',approved:0,timeline:editableTimeline}),draftId]);
+ const deliveries=await Promise.allSettled([sendTelegramVideo(orderId,1,client),sendTelegramVideo(orderId,1,client)]);
+ assert.ok(deliveries.some(result=>result.status==='fulfilled'),JSON.stringify(deliveries.map(v=>v.status==='rejected'?String(v.reason):'sent')));
+ for(const result of deliveries)if(result.status==='rejected')assert.equal(result.reason.status,409,String(result.reason));
+ assert.equal(uploads,1,'concurrent send buttons produce one upload');
+ assert.ok(lastUpload.includes(await readFile(file)),'Telegram receives the exact saved MP4 bytes');
+ assert.ok(lastUpload.includes(Buffer.from('name="chat_id"\r\n\r\n'+user)),'recipient is the stored order customer');
+ assert.ok(lastUpload.includes(Buffer.from('approve:'+orderId+':1'))&&lastUpload.includes(Buffer.from('revise:'+orderId+':1')),'delivered video includes revision-scoped review actions');
+ assert.ok(lastUpload.includes(Buffer.from('name="width"\r\n\r\n1080'))&&lastUpload.includes(Buffer.from('name="height"\r\n\r\n1920')),'Telegram receives actual HD metadata');
+ await sendTelegramVideo(orderId,1,client);assert.equal(uploads,1,'same revision already delivered is not resent');
+ order=await telegramOrder(orderId);assert.equal(order.delivery_state,'sent');assert.equal(order.delivery_message_id,123);
+
+ await db.query("UPDATE telegram_orders SET delivery_state='idle' WHERE id=?",[orderId]);mode='reject';
+ await assert.rejects(sendTelegramVideo(orderId,1,client));assert.equal((await telegramOrder(orderId)).delivery_state,'failed');
+ mode='drop';await assert.rejects(sendTelegramVideo(orderId,1,client));
+ assert.equal((await telegramOrder(orderId)).delivery_state,'uncertain');const attempts=uploads;
+ await assert.rejects(sendTelegramVideo(orderId,1,client),(e:any)=>e.status===409);assert.equal(uploads,attempts,'an ambiguous send cannot be retried automatically');
+ await processTelegramUpdate(callback(other,'received:'+orderId+':1'),client);assert.equal((await telegramOrder(orderId)).delivery_state,'uncertain');
+ await processTelegramUpdate(callback(user,'received:'+orderId+':1'),client);assert.equal((await telegramOrder(orderId)).delivery_state,'sent');
+ await db.query("UPDATE telegram_orders SET delivery_state='uncertain' WHERE id=?",[orderId]);
+ await assert.rejects(confirmTelegramDelivery(orderId,2),(e:any)=>e.status===409);
+ await confirmTelegramDelivery(orderId,1);assert.equal((await telegramOrder(orderId)).delivery_state,'sent');assert.equal(uploads,attempts);
+
+ await processTelegramUpdate(callback(other,'approve:'+orderId+':1'),client);
+ assert.equal((await telegramOrder(orderId)).customer_approved_revision,null,'a different customer cannot approve this video');assert.equal((await detail(draftId)).output?.approved,0);
+ const mismatch=path.join(storage,'exports','approval-mismatch-'+crypto.randomUUID()+'.mp4');assetFiles.push(mismatch,mismatch+'.json');
+ await writeFile(mismatch,Buffer.concat([await readFile(file),Buffer.from('different current artifact')]));
+ await writeFile(mismatch+'.json',JSON.stringify({quality:'final',frames:15,hash:await fileIdentity(mismatch)}));
+ await db.query('UPDATE drafts SET export_path=? WHERE id=?',[mismatch,draftId]);
+ await processTelegramUpdate(callback(user,'approve:'+orderId+':1'),client);
+ assert.equal((await detail(draftId)).output?.approved,0);assert.equal((await telegramOrder(orderId)).customer_approved_revision,null);assert.match((await latestReply(user)).text,/không khớp/,'customer acceptance must bind the exact delivered bytes');
+ await db.query('UPDATE drafts SET export_path=? WHERE id=?',[file,draftId]);
+ await processTelegramUpdate(callback(user,'approve:'+orderId+':1'),client);
+ assert.equal((await telegramOrder(orderId)).customer_approved_revision,1);
+ assert.equal((await detail(draftId)).output?.approved,true,'customer approval is the same revision approval used by Studio publishing');
+ assert.deepEqual(await draftStatus(draftId),{revision:1,approved:true,status:'done',published:null,publishing:null,layerEdit:null,jobRun:`${(await detail(draftId)).state.run||''}:${(await detail(draftId)).state.dispatchrun||''}`});
+ assert.equal((await detail(draftId)).output?.finalized,undefined);
+ assert.deepEqual((await detail(draftId)).output?.timeline,editableTimeline);
+ await processTelegramUpdate(callback(user,'revise:'+orderId+':1'),client);
+ await processTelegramUpdate(callback(user,'resume:'+orderId),client);assert.match((await latestReply(user)).text,/một tin nhắn/i);
+ await processTelegramUpdate(callback(user,'carecancel'),client);assert.equal(await count('telegram_edits'),0);
+ await processTelegramUpdate(callback(user,'revise:'+orderId+':1'),client);
+ const revisionUpdate=message(user,'Đổi nền cảnh mở đầu thành xanh đậm, giữ nguyên nội dung và thời lượng.');
+ await processTelegramUpdate(revisionUpdate,client);await processTelegramUpdate(revisionUpdate,client);
+ assert.equal(await count('telegram_edits'),1,'replayed revision requests queue exactly one edit');
+ let edited=await detail(draftId);const editRun=edited.state.run;
+ assert.equal(edited.status,'queued');assert.equal(edited.state.request?.expectedRevision,1);assert.equal(edited.state.request?.instruction,revisionUpdate.message.text);
+ assert.deepEqual(edited.state.request?.timeline,editableTimeline,'existing editable timeline reaches production');
+ await processTelegramUpdate(callback(user,'approve:'+orderId+':1'),client);
+ assert.equal((await telegramOrder(orderId)).customer_approved_revision,null,'old video cannot be approved during an edit');
+ await processTelegramUpdate(callback(user,'revise:'+orderId+':1'),client);assert.equal(await count('telegram_edits'),1);
+ const approvedEditLease=await claimJob('approved-edit-'+prefix,draftId);assert.equal(approvedEditLease.claimed,true,'an approved editable revision can be leased for customer-requested changes');
+ // Provider completion fixture: the real generation pipeline is outside this HTTP/DB regression.
+ await db.query('UPDATE drafts SET output=? WHERE id=?',[JSON.stringify({id:2,number:2,caption:'Fixture revised',approved:0,timeline:editableTimeline}),draftId]);
+ await db.query("UPDATE jobs SET status='done',state=? WHERE draft_id=?",[JSON.stringify({run:editRun}),draftId]);
+ mode='ok';const beforeRevisionUploads=uploads;
+ await maintainTelegramCare(client);await maintainTelegramCare(client);
+ assert.equal(uploads,beforeRevisionUploads+1,'completed edit is delivered automatically exactly once');
+ assert.equal((await telegramOrder(orderId)).delivery_revision,2);assert.equal((await telegramOrder(orderId)).last_edit?.status,'done');
+ assert.ok(lastUpload.includes(Buffer.from('approve:'+orderId+':2')));assert.ok(lastUpload.includes(await readFile(file)));
+ await processTelegramUpdate(callback(user,'approve:'+orderId+':1'),client);assert.equal((await telegramOrder(orderId)).customer_approved_revision,null,'stale button cannot approve the new video');
+ await processTelegramUpdate(callback(user,'approve:'+orderId+':2'),client);assert.equal((await telegramOrder(orderId)).customer_approved_revision,2);assert.equal((await detail(draftId)).output?.approved,true);
+
+ await processTelegramUpdate(callback(user,'support:'+orderId+':2'),client);
+ const beforeSupport=await count('telegram_edits');await processTelegramUpdate(message(user,'Tôi cần thêm phiên bản đăng Facebook.'),client);
+ order=await telegramOrder(orderId);assert.equal(order.support_request?.message,'Tôi cần thêm phiên bản đăng Facebook.');assert.equal(await count('telegram_edits'),beforeSupport,'support messages do not run generation');
+ await assert.rejects(replyTelegramSupport(orderId,'wrong ticket','stale'),(e:any)=>e.status===409);
+ await replyTelegramSupport(orderId,'Studio đã nhận yêu cầu của bạn.',order.support_request!.created);
+ assert.match((await latestReply(user)).text,/Studio đã nhận/);assert.equal((await telegramOrder(orderId)).support_request?.answer,'Studio đã nhận yêu cầu của bạn.');
+ await processTelegramUpdate(callback(other,'download:'+orderId+':2'),client);assert.notEqual((await latestReply(other)).method,'sendDocument');
+ await processTelegramUpdate(callback(user,'download:'+orderId+':2'),client);
+ const queuedDocuments=await rows("SELECT * FROM telegram_outbox WHERE payload->>'$.method'='sendDocument'");assert.equal(queuedDocuments.length,1);
+ const original=queuedDocuments[0].payload.file;assert.equal(await fileIdentity(original),hdHash);
+ await db.query("UPDATE telegram_outbox SET status='sent' WHERE id<>?",[queuedDocuments[0].id]);
+ await flushTelegramOutbox(client);assert.equal(documents,1);assert.ok(lastDocument.includes(await readFile(file)),'raw document preserves exact MP4 bytes');
+ assert.ok(lastDocument.includes(Buffer.from('name="chat_id"\r\n\r\n'+user)));
+ assert.equal(await removeUnused([original]),0,'delivered originals survive later project edits');
+
+ await processTelegramUpdate(callback(user,'revise:'+orderId+':2'),client);await processTelegramUpdate(message(user,'Tăng cỡ chữ tiêu đề.'),client);
+ await db.query("UPDATE jobs SET status='failed',error='Provider fixture failure' WHERE draft_id=?",[draftId]);
+ const beforeFailure=uploads;await maintainTelegramCare(client);assert.equal(uploads,beforeFailure,'failed edits never auto deliver');
+ assert.equal((await telegramOrder(orderId)).delivery_revision,2);assert.equal((await telegramOrder(orderId)).last_edit?.status,'failed');
+
+ const history=await telegramHistory(orderId);
+ assert.equal(history.videos.length,2);assert.equal(history.videos.find(v=>v.revision===1)?.caption,'Fixture');assert.equal(history.videos.find(v=>v.revision===2)?.caption,'Fixture revised');
+ assert.ok(history.videos.every(v=>v.approved&&v.delivered_at),'prior approvals and delivery times survive later edits');
+ assert.equal(history.feedback.filter(f=>f.kind==='revision_requested').length,2);assert.ok(history.feedback.some(f=>f.kind==='support_replied'&&f.body==='Studio đã nhận yêu cầu của bạn.'));
+ const oldBundle=await customerDeliveryBundle(orderId,1),newBundle=await customerDeliveryBundle(orderId,2);
+ function unpackStoredZip(zip:Buffer){const files:Record<string,Buffer>={};let pos=0;while(zip.readUInt32LE(pos)===0x04034b50){const size=zip.readUInt32LE(pos+18),length=zip.readUInt16LE(pos+26),extra=zip.readUInt16LE(pos+28),name=zip.subarray(pos+30,pos+30+length).toString(),start=pos+30+length+extra;files[name]=zip.subarray(start,start+size);pos=start+size;}return files;}
+ const oldFiles=unpackStoredZip(oldBundle),newFiles=unpackStoredZip(newBundle);
+ assert.deepEqual(oldFiles['video-1080p.mp4'],await readFile(file));assert.equal(oldFiles['caption.txt'].toString('utf8'),'\ufeffFixture');assert.equal(newFiles['caption.txt'].toString('utf8'),'\ufeffFixture revised','bundle binds caption to its own revision');
+ const zipFixture=file+'.zip';await writeFile(zipFixture,newBundle);assetFiles.push(zipFixture);
+ execFileSync(process.env.PYTHON||'python',['-c','import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; assert set(z.namelist())=={"video-1080p.mp4","caption.txt"}',zipFixture],{windowsHide:true});
+
+ const kept=await keepOrderAsset(String(user),orderId,originalBrief.assets[0].media);
+ assert.equal(await keepOrderAsset(String(user),orderId,originalBrief.assets[0].media),kept,'saving an order asset again reuses the same library entry');
+ await assert.rejects(keepOrderAsset(String(other),orderId,originalBrief.assets[0].media),(e:any)=>e.status===404);
+ await assert.rejects(ownedCustomerAssets(String(other),[kept]),(e:any)=>e.status===400);
+ assert.equal(await removeUnused([originalBrief.assets[0].media]),0);
+ await telegramCustomerProfile(String(other),profile.id);
+ const settings={name:'Brand B',color:'#654321',voice:defaultVoice,tone:'Friendly',contact:'',preferred:'',avoid:'',logo:'',dictionary:{}};
+ const forked=await saveCustomerProfile(String(other),{name:'Profile B',instructions:'Only customer B',settings});
+ assert.notEqual(forked.id,profile.id);assert.equal((await customerWorkspace(String(user))).profile?.instructions,profile.instructions,'editing another customer cannot change the original profile');
+ await assert.rejects(saveCustomerProfile(String(other),{name:'Bad logo',instructions:'Test',settings:{...settings,logo:originalBrief.assets[0].media}}),(e:any)=>e.status===400);
+ await saveCustomerProfile(String(user),{name:'Profile A updated',instructions:'Future drafts only',settings:{...settings,name:'Brand A',logo:originalBrief.assets[0].media}});
+ assert.equal((await detail(draftId)).skill?.instructions,profile.instructions,'existing production keeps its profile snapshot');
+ const libraryOrder=crypto.randomUUID();
+ await db.query("INSERT INTO telegram_orders(id,customer_id,status,brief,created) VALUES (?,?,'pending',?,'2026-12-03 18:00:00')",[libraryOrder,String(user),JSON.stringify({...order.brief,text:'Marketing campaign fixture',assets:[]})]);
+ await assert.rejects(approveTelegramOrder(libraryOrder,{channelName:'Brand A',assetIds:[crypto.randomUUID()]}),(e:any)=>e.status===400);
+ const libraryDraft=await approveTelegramOrder(libraryOrder,{channelName:'Brand A',assetIds:[kept]});
+ assert.ok((await detail(libraryDraft.draftId)).sources.some(s=>s.media===originalBrief.assets[0].media),'selected library asset reaches the existing intake contract');
+ assert.equal((await detail(libraryDraft.draftId)).skill?.instructions,'Future drafts only');
+ const filtered=await telegramDashboard({q:'Marketing campaign fixture',customer:String(user),from:'2026-12-04',to:'2026-12-04',state:'production',pageSize:1});
+ assert.equal(filtered.total,1);assert.equal(filtered.orders[0].id,libraryOrder);assert.equal(filtered.counts.production,1,'search, date, customer and status operate over database results');
+ assert.equal((await telegramDashboard({q:'Marketing campaign fixture',customer:String(other)})).total,0);
+ assert.equal((await telegramDashboard({q:'%_does-not-match'})).total,0,'wildcards in customer search are literal');
+ await assert.rejects(telegramDashboard({from:'2026-02-31'}),(e:any)=>e.status===400);
+ const pageOne=await telegramDashboard({customer:String(user),pageSize:1}),pageTwo=await telegramDashboard({customer:String(user),pageSize:1,page:2});assert.notEqual(pageOne.orders[0].id,pageTwo.orders[0].id);assert.equal(pageOne.total,pageTwo.total);
+ process.env.STUDIO_JOB_CONCURRENCY='2';
+ const [firstJob,secondJob]=await Promise.all([claimJob('fixture-one-'+prefix,withoutProfile.draftId),claimJob('fixture-two-'+prefix,libraryDraft.draftId)]);
+ delete process.env.STUDIO_JOB_CONCURRENCY;assert.ok(firstJob.claimed&&secondJob.claimed);assert.notEqual(firstJob.draftId,secondJob.draftId);
+ assert.equal((await rows("SELECT COUNT(*) n FROM jobs WHERE draft_id IN (?,?) AND status='running'",[firstJob.draftId,secondJob.draftId]))[0].n,2,'two distinct video jobs can be leased concurrently');
+ console.log('PASS management: immutable caption/approval/feedback history, independently readable ZIP with exact MP4 and caption, customer asset ownership/reuse/retention, isolated profile edits with production snapshots, database search/date/status/pagination, and two concurrent job leases. No live model or Telegram calls.');
+
+ await telegramCustomerAccess(String(user),'blocked');await db.query("UPDATE telegram_orders SET delivery_state='idle' WHERE id=?",[orderId]);
+ await assert.rejects(sendTelegramVideo(orderId,2,client),(e:any)=>e.status===403);
+ await db.query("UPDATE jobs SET status='done' WHERE draft_id=?",[draftId]);
+ await writeFile(file,'tampered');await assert.rejects(telegramVideo(orderId,2),(e:any)=>e.status===409);
+ console.log('PASS Telegram: platform/intake/open access/owner order approval, exact H.264 1080p delivery and raw download, scoped customer approval/revisions/support, replay and stale-button guards, automatic edited-video delivery, failed-edit preservation, immutable originals, ambiguous-send recovery. Real MySQL/FFmpeg; Telegram HTTP and provider completion are fixtures, not a live generation test.');
+}finally{
+ if(createdTables.includes('telegram_deliveries'))for(const artifact of await rows('SELECT file FROM telegram_deliveries'))await rm(artifact.file,{force:true});
+ for(const table of createdTables.reverse())await actualDB.query('DROP TABLE '+prefix+table);
+ for(const owned of [...assetFiles,file,file+'.json'])await rm(owned,{force:true});
+ server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));await actualDB.end();
+}

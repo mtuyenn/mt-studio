@@ -1,8 +1,12 @@
+import {studioFetch as fetch} from './studio-fetch.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
-import path from 'node:path';
 const api='http://127.0.0.1:4000',front='http://127.0.0.1:3000';
-const original=await fetch(api+'/api/drafts/15ed6ce2-cb6b-4cca-aef1-944775fb7805').then(r=>r.json());
+const sourceId=process.env.REVIEW_DRAFT_ID;
+assert.match(sourceId||'',/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i,'Set REVIEW_DRAFT_ID to a video draft with a retained cut and prior saved output.');
+const response=await fetch(api+'/api/drafts/'+sourceId);
+assert.equal(response.ok,true,'The requested review fixture draft must exist.');
+const original=await response.json();
 const id=crypto.randomUUID();
 let fixture={...original,id,status:'failed'};
 assert.ok(fixture.state.currentcut?.timeline&&fixture.output,'Requires the retained cut and prior saved output for this UI regression');
@@ -27,16 +31,16 @@ try{
  assert.equal(await page.locator('.chat-edit .error').count(),0,'review findings must not become a giant server-error banner');
  const findings=page.locator('section[aria-label="Bản cắt hiện tại"] details');
  assert.equal(await findings.getAttribute('open'),null);
- const playback=await page.locator('section[aria-label="Bản cắt hiện tại"] video').evaluate(async video=>{
-  video.muted=true;await video.play();
-  await new Promise(resolve=>setTimeout(resolve,450));video.pause();
-  return {time:video.currentTime,error:video.error?.message};
- });
+ const video=page.locator('section[aria-label="Bản cắt hiện tại"] video');
+ await video.evaluate(async element=>{element.muted=true;await element.play();});
+ await page.waitForFunction(()=>{
+  const element=document.querySelector('section[aria-label="Bản cắt hiện tại"] video');
+  return element&&(element.currentTime>0||element.error);
+ },null,{timeout:10000});
+ const playback=await video.evaluate(element=>{element.pause();return {time:element.currentTime,error:element.error?.message};});
  assert.ok(playback.time>0);assert.equal(playback.error,undefined);
- await page.screenshot({path:path.resolve('../../../storage/runtime/review-state-desktop.png'),fullPage:false});
  await page.setViewportSize({width:900,height:1000});
  const bounds=await page.locator('.chat-edit').boundingBox();assert.ok(bounds&&bounds.width<=900);
- await page.screenshot({path:path.resolve('../../../storage/runtime/review-state-narrow.png'),fullPage:false});
  await page.getByLabel('Mô tả điều anh muốn thay đổi').fill('Fixture UI request, not sent to the live backend');
  await page.getByRole('button',{name:'Chỉnh bằng AI',exact:true}).click();
  await page.getByRole('button',{name:'Đang chỉnh sửa…'}).waitFor();

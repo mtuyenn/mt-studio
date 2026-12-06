@@ -15,7 +15,7 @@ const frames=z.number().int().min(0).max(18000);
 const unit=z.number().min(0).max(1);
 const media=z.string().regex(/^\/media\/(uploads|voice|music|templates)\/[\w.-]+\.(?:jpg|png|webp|wav|mp3|mp4)$/i);
 const clip=z.object({
- backdrop:z.object({color:hexColor,svg:z.string().max(30000).optional(),media:media.optional(),opacity:unit,blur:z.number().min(0).max(30),panY:z.number().min(-1500).max(1500)}).optional(),
+ backdrop:z.object({color:hexColor,svg:z.string().max(30000).optional(),svgOpacity:unit.optional(),media:media.optional(),opacity:unit,blur:z.number().min(0).max(30),panY:z.number().min(-1500).max(1500)}).optional(),
  tsx:z.string().optional(),code:z.string().optional(),sfx:z.boolean().optional(),
  svg:z.string().max(60000).optional(),
  background:hexColor.optional(),
@@ -63,12 +63,21 @@ export function validate(value:unknown,d:Detail):TimelineState{
  if(t.format!==d.format||t.channel!==d.channel||t.height!==(d.format==='video'?1920:1350)||duration(t)>18000)throw new Problem(400,'Khung dựng không hợp lệ');
  for(const k of tracks)for(const c of t.tracks[k]){
   if(ids.has(c.id))throw new Problem(400,'Clip bị trùng mã định danh');
-  if(k!=='music'&&c.sourceFrames&&c.offset+c.duration>c.sourceFrames)throw new Problem(400,'Clip vượt thời lượng nguồn');
   ids.add(c.id);
-  if(c.media&&!existsSync(path.join(storage,c.media.slice(7))))throw new Problem(400,'Thiếu tệp của clip '+c.label);
-  if(c.backdrop?.media&&!existsSync(path.join(storage,c.backdrop.media.slice(7))))throw new Problem(400,'Thiếu ảnh nền của clip '+c.label);
-  if((k==='voice'||k==='music')&&(!c.media||!c.media.startsWith('/media/'+k+'/')))throw new Problem(400,'Thiếu nguồn âm thanh hợp lệ');
+  checkClip(k,c);
  }
  if(!t.tracks.visual.length)throw new Problem(400,'Bản dựng cần có hình ảnh');
  return t;
+}
+
+function checkClip(k:typeof tracks[number],c:z.infer<typeof clip>){
+ if(k!=='music'&&c.sourceFrames&&c.offset+c.duration>c.sourceFrames)throw new Problem(400,'Clip vượt thời lượng nguồn');
+ if(c.media&&!existsSync(path.join(storage,c.media.slice(7))))throw new Problem(400,'Thiếu tệp của clip '+c.label);
+ if(c.backdrop?.media&&!existsSync(path.join(storage,c.backdrop.media.slice(7))))throw new Problem(400,'Thiếu ảnh nền của clip '+c.label);
+ if((k==='voice'||k==='music')&&(!c.media||!c.media.startsWith('/media/'+k+'/')))throw new Problem(400,'Thiếu nguồn âm thanh hợp lệ');
+}
+export function validateLayer(k:typeof tracks[number],value:unknown){
+ const c=clip.parse(value);
+ checkClip(k,c);
+ return c;
 }

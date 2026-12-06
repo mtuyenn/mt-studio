@@ -1,16 +1,36 @@
 {
   "id": "studio-video-generation",
-  "name": "Studio · AI → Remotion → Visual Check → MP4",
+  "name": "Studio · n8n điều phối agent và QA",
   "active": false,
   "nodes": [
     {
-      "id": "studio-request",
-      "name": "Nhận yêu cầu",
+      "id": "schedule",
+      "name": "Tự lấy job đang chờ",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "request",
+      "name": "Nhận yêu cầu trực tiếp",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
         0,
-        0
+        -180
       ],
       "webhookId": "studio-video-generate",
       "parameters": {
@@ -21,13 +41,13 @@
       }
     },
     {
-      "id": "studio-authorize",
-      "name": "Xác thực Studio",
+      "id": "authorize",
+      "name": "Xác thực yêu cầu trực tiếp",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        200,
-        0
+        160,
+        -180
       ],
       "parameters": {
         "conditions": {
@@ -52,12 +72,58 @@
       }
     },
     {
-      "id": "studio-kind",
-      "name": "Chỉnh sửa hay tạo mới",
+      "id": "claim",
+      "name": "Nhận quyền xử lý job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        300,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4000/api/internal/jobs/claim",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {executionId:$execution.id, ...($json.body?.draftId?{draftId:$json.body.draftId}:{})} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "controller",
+      "name": "n8n chia agent và xét vòng QA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const advance = function advance(items) {\r\n const input=items.map(item=>item.json);\r\n if(!input.length)return [];\r\n if(!input[0].cursor){\r\n  const job=input[0];if(!job.claimed)return [];\r\n  const cursor={executionId:String(job.executionId),sequence:1,waiting:'snapshot',concurrency:1};\r\n  return [{json:{draftId:job.draftId,runId:job.runId,task:'snapshot',args:{},requestId:cursor.executionId+'-1-0',cursor}}];\r\n }\r\n const first=input[0],c=JSON.parse(JSON.stringify(first.cursor));\r\n const incoming=[...(c.accumulated||[]),...input];c.accumulated=[];\r\n const emit=(task,args,waiting)=>{\r\n  c.sequence++;c.waiting=waiting;\r\n  return [{json:{draftId:first.draftId,runId:first.runId,task,args:args||{},requestId:c.executionId+'-'+c.sequence+'-0',cursor:JSON.parse(JSON.stringify(c))}}];\r\n };\r\n const stop=(message,reason='review-needed')=>emit('job.stop',{message:String(message).slice(0,3900),reason,...(c.round?{round:c.round}:{})},'stopped');\r\n const busy=incoming.filter(item=>item.result?.kind==='busy');\r\n if(busy.length){\r\n  c.accumulated=incoming.filter(item=>item.result?.kind!=='busy').map(({task,args,result})=>({task,args,result}));\r\n  return busy.map(item=>({json:{...item,cursor:JSON.parse(JSON.stringify(c)),wait:true}}));\r\n }\r\n const failure=incoming.find(item=>item.result?.ok===false);\r\n if(failure){\r\n  if(failure.task==='visual.review'&&failure.result.kind==='render'){\r\n   if(failure.result.scenes?.length!==1)return stop('Lỗi render chưa xác định được một cảnh để vá: '+failure.result.message);\r\n   c.runtimeScene=failure.result.scenes[0];c.runtimeAttempts??={};\r\n   if((c.runtimeAttempts[c.runtimeScene]||0)>=2)return stop('Cảnh chưa chạy được sau 2 lượt sửa runtime.','runtime-repair-exhaustion');\r\n   c.runtimeAttempts[c.runtimeScene]=(c.runtimeAttempts[c.runtimeScene]||0)+1;return emit('runtime.propose',{},'runtime.proposed');\r\n  }\r\n  if(failure.task==='job.stop')throw Error(failure.result.message);\r\n  if(failure.result.kind==='revision')return stop(failure.result.message);\r\n  return stop(failure.task+': '+failure.result.message,failure.result.kind==='quota'?'quota':'task-failed');\r\n }\r\n const result=first.result||{};\r\n const nextBatch=()=>{\r\n  if(!c.batch.pending.length){const all=c.batch.results,after=c.batch.after;delete c.batch;return route(after,all);}\r\n  const ids=c.batch.pending.splice(0,c.concurrency);c.sequence++;c.waiting='batch';\r\n  return ids.map((id,index)=>({json:{draftId:first.draftId,runId:first.runId,task:c.batch.task,args:{...c.batch.args,[c.batch.field]:id},requestId:c.executionId+'-'+c.sequence+'-'+index,cursor:JSON.parse(JSON.stringify(c))}}));\r\n };\r\n const batch=(task,ids,after,args={},field='sceneId')=>{\r\n  c.batch={task,pending:[...ids],results:[],after,args,field};return nextBatch();\r\n };\r\n const visual=()=>emit('visual.review',{},'visual.reviewed');\r\n const generation=()=>{\r\n  if(!c.completed.evidence)return emit('renderer.ready',{},'renderer.ready');\r\n  if(!c.completed.creative)return c.referencesPrepared?emit('creative.develop',{},'creative.developed'):emit('reference.list',{},'references.listed');\r\n  if(!c.completed.qa)return emit('source.review',{},'source.reviewed');\r\n  if(!c.completed.art)return batch('scene.generate',c.scenes,'art.generated');\r\n  if(!c.completed.media)return emit('media.assemble',{},'media.assembled');\r\n  return visual();\r\n };\r\n const editProposal=()=>emit('edit.propose',{},'edit.proposed');\r\n const repairStart=()=>{\r\n  if(c.request){\r\n   if(c.repairImages?.length)return batch('repair.image-propose',c.repairImages,'repair.images',{round:c.round});\r\n   return emit('repair.edit-proposal',{round:c.round},'repair.edit-proposed');\r\n  }\r\n  return emit('repair.direction',{round:c.round},'repair.directed');\r\n };\r\n const repairFidelity=()=>emit('repair.fidelity',{round:c.round},'repair.fidelity');\r\n const repairEditedAudit=ids=>batch('repair.edit-scene-audit',ids,'repair.edit-audited',{round:c.round});\r\n const artAudit=ids=>{c.artAuditTargets=ids;return batch('scene.audit',ids,'art.audited');};\r\n const route=(phase,values=[])=>{\r\n  const value=values[0]?.result||result;\r\n  switch(phase){\r\n   case 'snapshot':{\r\n    const s=value;c.completed=s.completed;c.concurrency=s.concurrency;c.request=s.request;c.format=s.format;c.scenes=s.scenes;c.sources=s.sources;c.imageScenes=s.imageScenes;c.preservedArt=s.preservedArt;\r\n    c.creativeRepairs=s.creativeRepairs;c.sourceRepairs=s.sourceRepairs;c.runtimeAttempts=s.runtimeAttempts||{};c.postRepairs=s.postRepairs;c.roughRounds=s.rounds.filter(r=>r.status!=='rejected').length;\r\n    c.referencesPrepared=s.referencesPrepared;\r\n    if(s.status==='done')return [];\r\n    if(s.revisionValid===false)return stop('Requested edit revision changed; open the current draft before editing.');\r\n    if(s.layerEdit)return emit('layer.edit',{},'layer.edited');\r\n    if(s.runtimePending){c.runtimeScene=s.runtimePending.scene;return emit(s.runtimePending.status==='proposed'?'runtime.audit':'runtime.propose',{},s.runtimePending.status==='proposed'?'runtime.audited':'runtime.proposed');}\r\n    if(s.completed.visual)return emit('export',{},'exported');\r\n    const pending=s.rounds.find(r=>['pending','directed'].includes(r.status));\r\n    if(pending){\r\n     c.round=pending.number;c.repairCaption=pending.caption;c.repairImages=pending.imageScenes;c.sourceCorrections=pending.sourceCorrections;c.deliveryCorrections=pending.deliveryCorrections;\r\n     if(pending.legacy)return emit('repair.recovery-review',{round:c.round},'recovery.reviewed');\r\n     if(pending.hasProposal){\r\n      if(c.request){c.repairEditScenes=pending.editScenes;return c.repairCaption?emit('repair.edit-caption',{round:c.round},'repair.edit-captioned'):repairEditedAudit(c.repairEditScenes);}\r\n      c.repairScenes=pending.sceneIds;return repairFidelity();\r\n     }\r\n     return repairStart();\r\n    }\r\n    if(s.retainedCut||s.runtimeRecovery||s.assembledRepair)return visual();\r\n    if(s.request)return s.completed.edit?emit('edit.source-review',{},'edit.source-reviewed'):editProposal();\r\n    return generation();\r\n   }\r\n   case 'layer.edited':return [];\r\n   case 'recovered':return emit('snapshot',{},'snapshot');\r\n   case 'recovery.reviewed':return emit(value.pass||!value.hasProposal?'repair.recovery-commit':'repair.recovery-validate',{round:c.round},value.pass||!value.hasProposal?'recovered':'recovery.validated');\r\n   case 'recovery.validated':return emit(value.compatible?'repair.recovery-commit':'repair.recovery-reject',{round:c.round},'recovered');\r\n   case 'renderer.ready':return batch('source.read',c.sources,'sources.read',{},'sourceId');\r\n   case 'sources.read':return emit('evidence.commit',{},'evidence.committed');\r\n   case 'evidence.committed':c.completed.evidence=true;return generation();\r\n   case 'references.listed':return batch('reference.read',value.names||[],'references.ready',{},'referenceName');\r\n   case 'references.ready':c.referencesPrepared=true;return emit('creative.develop',{},'creative.developed');\r\n   case 'creative.developed':return emit('creative.review',{},'creative.reviewed');\r\n   case 'creative.reviewed':\r\n    c.creativeRepairs=value.repairCount||0;\r\n    if(value.pass)return emit('creative.commit',{},'creative.committed');\r\n    if(c.creativeRepairs>=3)return stop('Kịch bản còn lỗi sau 3 vòng sửa do n8n điều phối.');\r\n    return emit(value.finding?.duplicateReason?'creative.repair-background':'creative.repair-story',{},'creative.repaired');\r\n   case 'creative.repaired':return emit('creative.review',{},'creative.reviewed');\r\n   case 'creative.committed':c.completed.creative=true;return generation();\r\n   case 'source.reviewed':\r\n    if(value.pass)return emit('source.commit',{},'source.committed');\r\n    if(c.sourceRepairs>=2)return stop('Dữ kiện chưa đạt sau 2 vòng sửa.','two-round-exhaustion');\r\n    return emit('source.repair',{},'source.repaired');\r\n   case 'source.repaired':c.sourceRepairs++;return emit('source.review',{},'source.reviewed');\r\n   case 'source.committed':c.completed.qa=true;c.scenes=value.scenes;return generation();\r\n   case 'art.generated':{\r\n    const failed=values.filter(v=>!v.result.compiled).map(v=>v.args.sceneId);\r\n    c.artAuditTargets=c.scenes;\r\n    return failed.length?batch('scene.repair-code',failed,'art.compiled'):artAudit(c.scenes);\r\n   }\r\n   case 'art.compiled':\r\n    if(values.some(v=>!v.result.compiled))return stop('Mã cảnh vẫn chưa biên dịch sau lượt sửa.');\r\n    return artAudit(c.artAuditTargets);\r\n   case 'art.audited':{\r\n    const failed=values.filter(v=>!v.result.pass);\r\n    if(failed.some(v=>v.result.corrections>=3))return stop('Chữ trong cảnh chưa đạt sau 3 vòng sửa.');\r\n    return failed.length?batch('scene.repair-text',failed.map(v=>v.args.sceneId),'art.text-fixed'):emit('art.commit',{},'art.committed');\r\n   }\r\n   case 'art.text-fixed':{\r\n    const ids=values.map(v=>v.args.sceneId),failed=values.filter(v=>!v.result.compiled).map(v=>v.args.sceneId);c.artAuditTargets=ids;\r\n    return failed.length?batch('scene.repair-code',failed,'art.compiled'):artAudit(ids);\r\n   }\r\n   case 'art.committed':c.completed.art=true;return generation();\r\n   case 'media.assembled':c.completed.media=true;return visual();\r\n   case 'edit.proposed':\r\n    if(value.assembled)return emit('edit.assemble',{},'edit.assembled');\r\n    return c.imageScenes?.length?batch('edit.image-propose',c.imageScenes,'edit.images'):batch('edit.scene-audit',value.scenes||[],'edit.audited');\r\n   case 'edit.images':return emit('edit.collect-images',{},'edit.collected');\r\n   case 'edit.collected':return batch('edit.scene-audit',value.scenes||[],'edit.audited');\r\n   case 'edit.audited':{\r\n    const failed=values.filter(v=>!v.result.pass);\r\n    if(failed.some(v=>v.result.corrections>=2))return stop('Cảnh chỉnh sửa chưa đạt sau 2 vòng sửa chữ.');\r\n    return failed.length?batch('edit.scene-text',failed.map(v=>v.args.sceneId),'edit.text-fixed'):emit('edit.assemble',{},'edit.assembled');\r\n   }\r\n   case 'edit.text-fixed':return batch('edit.scene-audit',values.map(v=>v.args.sceneId),'edit.audited');\r\n   case 'edit.assembled':return emit('edit.source-review',{},'edit.source-reviewed');\r\n   case 'edit.source-reviewed':return value.pass?visual():stop('Bản chỉnh sửa chưa đạt QA dữ kiện: '+JSON.stringify(value.issues));\r\n   case 'runtime.proposed':return emit('runtime.audit',{},'runtime.audited');\r\n   case 'runtime.audited':\r\n    if(value.pass)return emit('runtime.apply',{},'runtime.applied');\r\n    if(c.runtimeAttempts[c.runtimeScene]>=2)return stop('Bản vá runtime chưa đạt sau 2 đề xuất.','runtime-repair-exhaustion');\r\n    c.runtimeAttempts[c.runtimeScene]++;return emit('runtime.propose',{},'runtime.proposed');\r\n   case 'runtime.applied':return visual();\r\n   case 'visual.reviewed':\r\n    if(value.pass)return emit('export',{},'exported');\r\n    if(c.request&&c.imageScenes?.length&&value.issues.some(i=>i.blocking&&(i.scope||!c.imageScenes.includes(i.sceneId))))return stop('QA phát hiện lỗi ngoài các cảnh ảnh đã chọn. Bản dựng được giữ để xem lại.');\r\n    if(c.preservedArt)return stop('Đã giữ nguyên cảnh theo yêu cầu; bản dựng còn nhận xét cần xem lại.','preserve-scenes');\r\n    if(c.format==='post'){\r\n     if(c.postRepairs>=2)return stop('Ảnh còn lỗi sau 2 vòng sửa.');\r\n     c.postRepairs++;c.imageScenes=[];return emit('post.prepare',{round:c.postRepairs},'post.prepared');\r\n    }\r\n    if(value.rounds>=2)return stop('Bản dựng còn lỗi sau 2 vòng sửa. MP4 hiện tại được giữ để xem lại.');\r\n    return emit('repair.reserve',{reviewKey:value.key},'repair.reserved');\r\n   case 'post.prepared':return editProposal();\r\n   case 'repair.reserved':c.round=value.round;c.repairCaption=value.caption;c.sourceCorrections=0;c.deliveryCorrections=0;c.repairImages=value.imageScenes||[];return repairStart();\r\n   case 'repair.directed':\r\n    c.repairScenes=value.scenes;\r\n    return c.repairCaption?emit('repair.caption',{round:c.round},'repair.captioned'):repairFidelity();\r\n   case 'repair.captioned':return repairFidelity();\r\n   case 'repair.fidelity':\r\n    c.sourceCorrections=value.sourceCorrections||0;c.repairScenes=value.scenes;\r\n    if(value.pass)return emit('repair.delivery-review',{round:c.round},'repair.delivery-reviewed');\r\n    if(c.sourceCorrections>=2)return stop('Đề xuất sửa chưa đạt dữ kiện sau 2 lượt vá.');\r\n    return emit('repair.source-repair',{round:c.round},'repair.source-fixed');\r\n   case 'repair.source-fixed':return repairFidelity();\r\n   case 'repair.delivery-reviewed':\r\n    c.deliveryCorrections=value.deliveryCorrections||0;c.repairScenes=value.scenes;\r\n    if(value.pass)return batch('repair.scene-art',c.repairScenes,'repair.art',{round:c.round});\r\n    if(c.deliveryCorrections>=2)return stop('Đề xuất sửa chưa đạt nhịp và mức độ chi tiết sau 2 lượt sửa.');\r\n    return emit('repair.delivery-repair',{round:c.round},'repair.delivery-fixed');\r\n   case 'repair.delivery-fixed':return repairFidelity();\r\n   case 'repair.art':return batch('repair.scene-audit',values.map(v=>v.args.sceneId),'repair.audited',{round:c.round});\r\n   case 'repair.audited':{\r\n    const failed=values.filter(v=>!v.result.pass);\r\n    if(failed.some(v=>v.result.corrections>=2))return stop('Cảnh vá chưa đạt QA chữ sau 2 lượt sửa.');\r\n    return failed.length?batch('repair.scene-text',failed.map(v=>v.args.sceneId),'repair.text-fixed',{round:c.round}):emit('repair.assemble',{round:c.round},'repair.assembled');\r\n   }\r\n   case 'repair.text-fixed':return batch('repair.scene-audit',values.map(v=>v.args.sceneId),'repair.audited',{round:c.round});\r\n   case 'repair.images':return emit('repair.collect-images',{round:c.round},'repair.images-collected');\r\n   case 'repair.images-collected':return emit('repair.edit-proposal',{round:c.round},'repair.edit-proposed');\r\n   case 'repair.edit-proposed':\r\n    c.repairEditScenes=value.scenes;\r\n    return c.repairCaption?emit('repair.edit-caption',{round:c.round},'repair.edit-captioned'):repairEditedAudit(c.repairEditScenes);\r\n   case 'repair.edit-captioned':return repairEditedAudit(c.repairEditScenes);\r\n   case 'repair.edit-audited':{\r\n    const failed=values.filter(v=>!v.result.pass);\r\n    if(failed.some(v=>v.result.corrections>=2))return stop('Cảnh chỉnh sửa còn lỗi sau 2 lượt vá chữ.');\r\n    return failed.length?batch('repair.edit-scene-text',failed.map(v=>v.args.sceneId),'repair.edit-text-fixed',{round:c.round}):emit('repair.edit-assemble',{round:c.round},'repair.assembled');\r\n   }\r\n   case 'repair.edit-text-fixed':return repairEditedAudit(values.map(v=>v.args.sceneId));\r\n   case 'repair.assembled':return c.request?emit('edit.source-review',{},'edit.source-reviewed'):visual();\r\n   case 'exported':case 'stopped':return [];\r\n   default:throw Error('Unknown n8n workflow phase: '+phase);\r\n  }\r\n };\r\n if(c.waiting==='batch'){\r\n  c.batch.results.push(...incoming.map(({task,args,result})=>({task,args,result})));return nextBatch();\r\n }\r\n return route(c.waiting,incoming);\r\n};\nreturn advance($input.all());"
+      }
+    },
+    {
+      "id": "busy",
+      "name": "Tác vụ vẫn đang chạy",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        400,
+        850,
         0
       ],
       "parameters": {
@@ -68,12 +134,13 @@
           },
           "conditions": [
             {
-              "id": "kind",
-              "leftValue": "={{ $json.body.kind }}",
-              "rightValue": "edit",
+              "id": "wait",
+              "leftValue": "={{ $json.wait === true }}",
+              "rightValue": true,
               "operator": {
-                "type": "string",
-                "operation": "equals"
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
               }
             }
           ],
@@ -83,17 +150,51 @@
       }
     },
     {
-      "id": "studio-evidence",
-      "name": "Đọc nguồn và xác nhận dữ kiện",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "id": "wait",
+      "name": "Chờ tác vụ cũ kết thúc",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
       "position": [
-        650,
+        1050,
+        -180
+      ],
+      "webhookId": "studio-task-wait",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "route",
+      "name": "Giao đúng tác vụ",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1250,
         0
       ],
       "parameters": {
+        "mode": "expression",
+        "numberOutputs": 57,
+        "output": "={{ [\"snapshot\",\"layer.edit\",\"renderer.ready\",\"source.read\",\"evidence.commit\",\"reference.list\",\"reference.read\",\"creative.develop\",\"creative.review\",\"creative.repair-background\",\"creative.repair-story\",\"creative.commit\",\"source.review\",\"source.repair\",\"source.commit\",\"scene.generate\",\"scene.repair-code\",\"scene.audit\",\"scene.repair-text\",\"art.commit\",\"media.assemble\",\"edit.propose\",\"edit.image-propose\",\"edit.collect-images\",\"edit.scene-audit\",\"edit.scene-text\",\"edit.assemble\",\"edit.source-review\",\"visual.review\",\"runtime.propose\",\"runtime.audit\",\"runtime.apply\",\"repair.reserve\",\"repair.recovery-review\",\"repair.recovery-validate\",\"repair.recovery-commit\",\"repair.recovery-reject\",\"repair.direction\",\"repair.caption\",\"repair.fidelity\",\"repair.source-repair\",\"repair.delivery-review\",\"repair.delivery-repair\",\"repair.scene-art\",\"repair.scene-audit\",\"repair.scene-text\",\"repair.assemble\",\"repair.edit-proposal\",\"repair.image-propose\",\"repair.collect-images\",\"repair.edit-caption\",\"repair.edit-scene-audit\",\"repair.edit-scene-text\",\"repair.edit-assemble\",\"post.prepare\",\"export\",\"job.stop\"].indexOf($json.task) }}"
+      }
+    },
+    {
+      "id": "task-snapshot",
+      "name": "Đọc checkpoint",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
         "method": "POST",
-        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/evidence' }}",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -103,27 +204,33 @@
             },
             {
               "name": "X-Studio-Run",
-              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+              "value": "={{ $json.runId }}"
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Đọc checkpoint\"} }}",
         "options": {
           "timeout": 3600000
         }
       }
     },
     {
-      "id": "studio-creative",
-      "name": "Nội dung và chỉ đạo hình ảnh",
+      "id": "task-layer.edit",
+      "name": "AI sửa riêng lớp",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        870,
-        0
+        1500,
+        150
       ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/creative' }}",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -133,27 +240,33 @@
             },
             {
               "name": "X-Studio-Run",
-              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+              "value": "={{ $json.runId }}"
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"AI sửa riêng lớp\"} }}",
         "options": {
           "timeout": 3600000
         }
       }
     },
     {
-      "id": "studio-qa",
-      "name": "QA trước khi dựng hình",
+      "id": "task-renderer.ready",
+      "name": "Chuẩn bị renderer",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1090,
-        0
+        1500,
+        300
       ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/qa' }}",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -163,27 +276,33 @@
             },
             {
               "name": "X-Studio-Run",
-              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+              "value": "={{ $json.runId }}"
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Chuẩn bị renderer\"} }}",
         "options": {
           "timeout": 3600000
         }
       }
     },
     {
-      "id": "studio-art",
-      "name": "Dựng từng cảnh Remotion",
+      "id": "task-source.read",
+      "name": "Agent đọc một nguồn",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1310,
-        0
+        1500,
+        450
       ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/art' }}",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -193,27 +312,33 @@
             },
             {
               "name": "X-Studio-Run",
-              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+              "value": "={{ $json.runId }}"
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent đọc một nguồn\"} }}",
         "options": {
           "timeout": 3600000
         }
       }
     },
     {
-      "id": "studio-media",
-      "name": "Giọng đọc nhạc và SFX",
+      "id": "task-evidence.commit",
+      "name": "Lưu dữ kiện",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1530,
-        0
+        1500,
+        600
       ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/media' }}",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -223,27 +348,33 @@
             },
             {
               "name": "X-Studio-Run",
-              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+              "value": "={{ $json.runId }}"
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Lưu dữ kiện\"} }}",
         "options": {
           "timeout": 3600000
         }
       }
     },
     {
-      "id": "studio-visual",
-      "name": "Xem hình và tự sửa",
+      "id": "task-reference.list",
+      "name": "Liệt kê video mẫu",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1750,
-        0
+        1500,
+        750
       ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/visual' }}",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -253,27 +384,1797 @@
             },
             {
               "name": "X-Studio-Run",
-              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+              "value": "={{ $json.runId }}"
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Liệt kê video mẫu\"} }}",
         "options": {
           "timeout": 3600000
         }
       }
     },
     {
-      "id": "studio-render",
+      "id": "task-reference.read",
+      "name": "Agent phân tích một video mẫu",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        900
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent phân tích một video mẫu\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-creative.develop",
+      "name": "Agent đạo diễn",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        1050
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent đạo diễn\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-creative.review",
+      "name": "QA ý tưởng",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        1200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"QA ý tưởng\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-creative.repair-background",
+      "name": "Agent sửa ý tưởng nền",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        1350
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa ý tưởng nền\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-creative.repair-story",
+      "name": "Agent sửa kịch bản",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        1500
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa kịch bản\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-creative.commit",
+      "name": "Lưu kịch bản",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        1650
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Lưu kịch bản\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-source.review",
+      "name": "Agent QA dữ kiện",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent QA dữ kiện\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-source.repair",
+      "name": "Agent sửa dữ kiện",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        150
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa dữ kiện\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-source.commit",
+      "name": "Duyệt dữ kiện",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Duyệt dữ kiện\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-scene.generate",
+      "name": "Agent dựng một cảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        450
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent dựng một cảnh\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-scene.repair-code",
+      "name": "Agent sửa mã cảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        600
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa mã cảnh\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-scene.audit",
+      "name": "Agent QA chữ cảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        750
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent QA chữ cảnh\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-scene.repair-text",
+      "name": "Agent sửa chữ cảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        900
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa chữ cảnh\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-art.commit",
+      "name": "Ghép mã cảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        1050
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Ghép mã cảnh\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-media.assemble",
+      "name": "Lắp giọng nhạc SFX",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        1200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Lắp giọng nhạc SFX\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-edit.propose",
+      "name": "Agent đề xuất chỉnh sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        1350
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent đề xuất chỉnh sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-edit.image-propose",
+      "name": "Agent sửa một ảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        1500
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa một ảnh\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-edit.collect-images",
+      "name": "Thu kết quả sửa ảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        1650
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Thu kết quả sửa ảnh\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-edit.scene-audit",
+      "name": "QA cảnh chỉnh sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"QA cảnh chỉnh sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-edit.scene-text",
+      "name": "Sửa chữ cảnh chỉnh sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        150
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Sửa chữ cảnh chỉnh sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-edit.assemble",
+      "name": "Lắp bản chỉnh sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Lắp bản chỉnh sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-edit.source-review",
+      "name": "QA dữ kiện bản chỉnh sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        450
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"QA dữ kiện bản chỉnh sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-visual.review",
+      "name": "Agent QA bản dựng",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        600
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent QA bản dựng\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-runtime.propose",
+      "name": "Agent đề xuất vá runtime",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        750
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent đề xuất vá runtime\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-runtime.audit",
+      "name": "QA nội dung bản vá runtime",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        900
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"QA nội dung bản vá runtime\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-runtime.apply",
+      "name": "Áp dụng bản vá runtime",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        1050
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Áp dụng bản vá runtime\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.reserve",
+      "name": "Lưu vòng sửa QA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        1200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Lưu vòng sửa QA\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.recovery-review",
+      "name": "QA lại checkpoint được giữ",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        1350
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"QA lại checkpoint được giữ\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.recovery-validate",
+      "name": "Đánh giá đề xuất được giữ",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        1500
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Đánh giá đề xuất được giữ\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.recovery-commit",
+      "name": "Lưu checkpoint phục hồi",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        1650
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Lưu checkpoint phục hồi\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.recovery-reject",
+      "name": "Loại đề xuất không còn phù hợp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Loại đề xuất không còn phù hợp\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.direction",
+      "name": "Agent đạo diễn vòng sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        150
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent đạo diễn vòng sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.caption",
+      "name": "Agent sửa caption",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa caption\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.fidelity",
+      "name": "QA dữ kiện đề xuất sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        450
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"QA dữ kiện đề xuất sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.source-repair",
+      "name": "Agent sửa dữ kiện đề xuất",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        600
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa dữ kiện đề xuất\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.delivery-review",
+      "name": "QA nhịp đề xuất",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        750
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"QA nhịp đề xuất\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.delivery-repair",
+      "name": "Agent sửa nhịp đề xuất",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        900
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa nhịp đề xuất\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.scene-art",
+      "name": "Agent vá một cảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        1050
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent vá một cảnh\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.scene-audit",
+      "name": "QA chữ cảnh vá",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        1200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"QA chữ cảnh vá\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.scene-text",
+      "name": "Agent sửa chữ cảnh vá",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        1350
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent sửa chữ cảnh vá\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.assemble",
+      "name": "Lắp bản vá",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        1500
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Lắp bản vá\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.edit-proposal",
+      "name": "Agent vá bản đã chỉnh sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        1650
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent vá bản đã chỉnh sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.image-propose",
+      "name": "Agent vá một ảnh theo QA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent vá một ảnh theo QA\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.collect-images",
+      "name": "Thu ảnh vá QA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        150
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Thu ảnh vá QA\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.edit-caption",
+      "name": "Agent vá caption bản sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Agent vá caption bản sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.edit-scene-audit",
+      "name": "QA chữ bản vá chỉnh sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        450
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"QA chữ bản vá chỉnh sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.edit-scene-text",
+      "name": "Sửa chữ bản vá chỉnh sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        600
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Sửa chữ bản vá chỉnh sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-repair.edit-assemble",
+      "name": "Lắp bản vá chỉnh sửa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        750
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Lắp bản vá chỉnh sửa\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-post.prepare",
+      "name": "Lưu vòng sửa ảnh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        900
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Studio-Token",
+              "value": "={{ $env.N8N_STUDIO_TOKEN }}"
+            },
+            {
+              "name": "X-Studio-Run",
+              "value": "={{ $json.runId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Lưu vòng sửa ảnh\"} }}",
+        "options": {
+          "timeout": 3600000
+        }
+      }
+    },
+    {
+      "id": "task-export",
       "name": "Xuất MP4 hoặc PNG",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1970,
-        0
+        2860,
+        1050
       ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/render' }}",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -283,27 +2184,33 @@
             },
             {
               "name": "X-Studio-Run",
-              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+              "value": "={{ $json.runId }}"
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Xuất MP4 hoặc PNG\"} }}",
         "options": {
           "timeout": 3600000
         }
       }
     },
     {
-      "id": "studio-edit",
-      "name": "Sửa theo câu lệnh",
+      "id": "task-job.stop",
+      "name": "Giữ bản dựng và dừng",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2190,
-        -200
+        2860,
+        1200
       ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/' + $('Nhận yêu cầu').first().json.body.draftId + '/steps/edit' }}",
+        "url": "={{ 'http://host.docker.internal:4000/api/internal/jobs/'+$json.draftId+'/tasks/'+$json.task }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -313,10 +2220,13 @@
             },
             {
               "name": "X-Studio-Run",
-              "value": "={{ $('Nhận yêu cầu').first().json.body.runId }}"
+              "value": "={{ $json.runId }}"
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {requestId:$json.requestId,args:$json.args,cursor:$json.cursor,label:\"Giữ bản dựng và dừng\"} }}",
         "options": {
           "timeout": 3600000
         }
@@ -324,117 +2234,1114 @@
     }
   ],
   "connections": {
-    "Nhận yêu cầu": {
+    "Tự lấy job đang chờ": {
       "main": [
         [
           {
-            "node": "Xác thực Studio",
+            "node": "Nhận quyền xử lý job",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Xác thực Studio": {
+    "Nhận yêu cầu trực tiếp": {
       "main": [
         [
           {
-            "node": "Chỉnh sửa hay tạo mới",
+            "node": "Xác thực yêu cầu trực tiếp",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Chỉnh sửa hay tạo mới": {
+    "Xác thực yêu cầu trực tiếp": {
       "main": [
         [
           {
-            "node": "Sửa theo câu lệnh",
+            "node": "Nhận quyền xử lý job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nhận quyền xử lý job": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "n8n chia agent và xét vòng QA": {
+      "main": [
+        [
+          {
+            "node": "Tác vụ vẫn đang chạy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tác vụ vẫn đang chạy": {
+      "main": [
+        [
+          {
+            "node": "Chờ tác vụ cũ kết thúc",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Đọc nguồn và xác nhận dữ kiện",
+            "node": "Giao đúng tác vụ",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Đọc nguồn và xác nhận dữ kiện": {
+    "Chờ tác vụ cũ kết thúc": {
       "main": [
         [
           {
-            "node": "Nội dung và chỉ đạo hình ảnh",
+            "node": "Giao đúng tác vụ",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Nội dung và chỉ đạo hình ảnh": {
+    "Giao đúng tác vụ": {
       "main": [
         [
           {
-            "node": "QA trước khi dựng hình",
+            "node": "Đọc checkpoint",
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "QA trước khi dựng hình": {
-      "main": [
+        ],
         [
           {
-            "node": "Dựng từng cảnh Remotion",
+            "node": "AI sửa riêng lớp",
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "Dựng từng cảnh Remotion": {
-      "main": [
+        ],
         [
           {
-            "node": "Giọng đọc nhạc và SFX",
+            "node": "Chuẩn bị renderer",
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "Giọng đọc nhạc và SFX": {
-      "main": [
+        ],
         [
           {
-            "node": "Xem hình và tự sửa",
+            "node": "Agent đọc một nguồn",
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "Sửa theo câu lệnh": {
-      "main": [
+        ],
         [
           {
-            "node": "Xem hình và tự sửa",
+            "node": "Lưu dữ kiện",
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "Xem hình và tự sửa": {
-      "main": [
+        ],
+        [
+          {
+            "node": "Liệt kê video mẫu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent phân tích một video mẫu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent đạo diễn",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QA ý tưởng",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa ý tưởng nền",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa kịch bản",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lưu kịch bản",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent QA dữ kiện",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa dữ kiện",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Duyệt dữ kiện",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent dựng một cảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa mã cảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent QA chữ cảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa chữ cảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghép mã cảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lắp giọng nhạc SFX",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent đề xuất chỉnh sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa một ảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Thu kết quả sửa ảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QA cảnh chỉnh sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sửa chữ cảnh chỉnh sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lắp bản chỉnh sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QA dữ kiện bản chỉnh sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent QA bản dựng",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent đề xuất vá runtime",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QA nội dung bản vá runtime",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Áp dụng bản vá runtime",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lưu vòng sửa QA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QA lại checkpoint được giữ",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Đánh giá đề xuất được giữ",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lưu checkpoint phục hồi",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loại đề xuất không còn phù hợp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent đạo diễn vòng sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa caption",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QA dữ kiện đề xuất sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa dữ kiện đề xuất",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QA nhịp đề xuất",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa nhịp đề xuất",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent vá một cảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QA chữ cảnh vá",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent sửa chữ cảnh vá",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lắp bản vá",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent vá bản đã chỉnh sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent vá một ảnh theo QA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Thu ảnh vá QA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent vá caption bản sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QA chữ bản vá chỉnh sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sửa chữ bản vá chỉnh sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lắp bản vá chỉnh sửa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lưu vòng sửa ảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Xuất MP4 hoặc PNG",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Giữ bản dựng và dừng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc checkpoint": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI sửa riêng lớp": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuẩn bị renderer": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent đọc một nguồn": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lưu dữ kiện": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Liệt kê video mẫu": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent phân tích một video mẫu": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent đạo diễn": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA ý tưởng": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa ý tưởng nền": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa kịch bản": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lưu kịch bản": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent QA dữ kiện": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa dữ kiện": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duyệt dữ kiện": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent dựng một cảnh": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa mã cảnh": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent QA chữ cảnh": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa chữ cảnh": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghép mã cảnh": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lắp giọng nhạc SFX": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent đề xuất chỉnh sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa một ảnh": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thu kết quả sửa ảnh": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA cảnh chỉnh sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sửa chữ cảnh chỉnh sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lắp bản chỉnh sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA dữ kiện bản chỉnh sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent QA bản dựng": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent đề xuất vá runtime": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA nội dung bản vá runtime": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Áp dụng bản vá runtime": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lưu vòng sửa QA": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA lại checkpoint được giữ": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đánh giá đề xuất được giữ": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lưu checkpoint phục hồi": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loại đề xuất không còn phù hợp": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent đạo diễn vòng sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa caption": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA dữ kiện đề xuất sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa dữ kiện đề xuất": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA nhịp đề xuất": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa nhịp đề xuất": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent vá một cảnh": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA chữ cảnh vá": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent sửa chữ cảnh vá": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lắp bản vá": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent vá bản đã chỉnh sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent vá một ảnh theo QA": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thu ảnh vá QA": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent vá caption bản sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA chữ bản vá chỉnh sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sửa chữ bản vá chỉnh sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lắp bản vá chỉnh sửa": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lưu vòng sửa ảnh": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Xuất MP4 hoặc PNG": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Giữ bản dựng và dừng": {
+      "main": [
+        [
+          {
+            "node": "n8n chia agent và xét vòng QA",
             "type": "main",
             "index": 0
           }
@@ -445,6 +3352,7 @@
   "settings": {
     "executionOrder": "v1",
     "executionTimeout": 7200,
+    "errorWorkflow": "studio-video-errors",
     "saveDataSuccessExecution": "none",
     "saveDataErrorExecution": "all"
   }

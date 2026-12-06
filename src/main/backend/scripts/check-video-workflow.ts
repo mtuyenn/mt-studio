@@ -10,6 +10,8 @@ import {detail} from '../src/models/studio';
 import {requireDependencies,stepKey} from '../src/services/pipelineInputs';
 import {cueReviewFrames,reviewTiming} from '../src/services/frameSampling';
 import type {Detail,Source,TimelineState} from '../../../shared/types';
+import {renderTestFixture} from './review-fixture';
+const fixture=await renderTestFixture();
 
 try{
  const request={id:2,kind:'text',label:'Yêu cầu',media:null,extracted:'Hãy làm video',error:null,analysis:null} as Source;
@@ -36,9 +38,9 @@ try{
  const clip={id:'proof',scene:'scene',label:'scene',start:0,duration:8,offset:0,tsx:foreground,code:await compileScene(foreground),backdrop:{color:'#f5eee0',opacity:1,blur:0,panY:0,svg:'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><circle cx="300" cy="300" r="120" fill="#a85932"/></svg>'}};
  const timeline:TimelineState={fps:30,width:1080,height:1920,format:'video',channel:'TikTok',template:'auto',color:'#ffffff',tracks:{visual:[clip,{...clip,id:'second',scene:'second',start:8}],text:[],voice:[],music:[]}};
  const version={id:0,number:0,caption:'',timeline,approved:0,created:''};
- const original=await exportVersion(version,'rough');
+ const original=await exportVersion(version,'rough',undefined,fixture.owner);
  timeline.tracks.visual[0].backdrop={...clip.backdrop,color:'#d0e0e8',svg:'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><path d="M0 0 L1080 1920" stroke="#304050" stroke-width="100"/></svg>'};
- const changed=await exportVersion(version,'rough'),receipt=JSON.parse(await readFile(changed+'.json','utf8'));
+ const changed=await exportVersion(version,'rough',undefined,fixture.owner),receipt=JSON.parse(await readFile(changed+'.json','utf8'));
  assert.notEqual(original,changed);assert.equal(timeline.tracks.visual[0].tsx,foreground);assert.equal(receipt.ranges[0].reused,false);assert.equal(receipt.ranges[1].reused,true,'background edit must reuse unaffected scene raster');
  console.log('PASS unreadable PDF blocks; stale QA/source/art dependencies stop before render; invented labels extracted; material/layout identity checked; unsafe background rejected; actual Remotion render changes only background and reuses unaffected scene.');
-}finally{await db.end();}
+}finally{try{await fixture.close();}finally{await db.end();}}

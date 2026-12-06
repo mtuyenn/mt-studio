@@ -4,24 +4,23 @@ Danh mục áp dụng cho mã hiện tại và bản cài Windows x64. Chạy `n
 
 | Thành phần | Quyền sử dụng và phạm vi |
 |---|---|
-| [Remotion 4.0.547](https://www.remotion.dev/docs/license) | Renderer, bundler và Player dùng giấy phép Remotion riêng như LICENSE.md trong các gói. Được chủ dự án chọn thay bộ dựng cũ; không gán nhãn MIT cho các gói có giấy phép Remotion. Kiểm tra chính sách giấy phép hiện tại vẫn báo riêng các gói này để được rà soát rõ ràng. |
+| [Remotion 4.0.547](https://www.remotion.dev/docs/license) | Renderer, bundler và Player dùng giấy phép Remotion riêng như LICENSE.md trong các gói. Được chủ dự án chọn thay bộ dựng cũ; không gán nhãn MIT cho các gói có giấy phép Remotion. Danh mục ghi riêng giấy phép và văn bản đi kèm các gói này. |
 | [Mixkit](https://mixkit.co/license/) | Nhạc và SFX được tải cục bộ để phối vào video hoàn chỉnh, không đóng các MP3 gốc thành thư viện stock trong gói backend. Nguồn và giấy phép từng tệp ở storage/music/catalog.json. |
-| [HyperFrames](https://github.com/heygen-com/hyperframes/tree/230e5cd5a64ef9ec250105edf1c3df27ac98b0c8) | Apache-2.0. Nguồn lịch sử còn trong repo; không dùng cho preview hoặc render hiện tại. |
 | [React Timeline Editor](https://github.com/xzdarcy/react-timeline-editor) | Widget MIT, timeline-engine ISC theo manifest từng gói. Lưu LICENSE upstream cho widget. |
 | [Playwright](https://github.com/microsoft/playwright) | Apache-2.0. Gọi trình duyệt đã cài để chụp PNG/frame. Các thành phần nhúng và văn bản giấy phép được liệt kê bên dưới. |
 | [pypdf](https://github.com/py-pdf/pypdf) | BSD-3-Clause, 6.17.0. Cài gói cơ bản, đọc PDF có lớp chữ. |
-| [edge-tts 7.3.1](https://github.com/rany2/edge-tts/blob/master/LICENSE) | GNU LGPL v3. Client Python tùy chọn do quản trị viên cài trên máy chủ để gọi giọng Edge trực tuyến. Gói ZIP backend chỉ chứa adapter. Dịch vụ tổng hợp giọng của Microsoft có điều khoản riêng. |
+| [edge-tts 7.3.1](https://github.com/rany2/edge-tts/blob/master/LICENSE) | GNU LGPL v3. Client Python tùy chọn do quản trị viên cài trên máy chủ để gọi giọng Edge trực tuyến. Mã backend gọi qua adapter. Dịch vụ tổng hợp giọng của Microsoft có điều khoản riêng. |
 | [FFmpeg](https://ffmpeg.org/legal.html) | FFmpeg LGPL cài ngoài dùng cho phân tích nguồn và chuyển đổi giọng đọc. Remotion renderer dùng binary của các gói @remotion; xem LICENSE/NOTICE của gói tương ứng. Không gán điều khoản của binary ngoài cho binary đi kèm Remotion. |
 | [MySQL Community Server](https://www.mysql.com/about/legal/licensing/oem/) | GPL, dịch vụ Docker riêng do khách hàng tải. mysql2 dùng trong ứng dụng có giấy phép MIT. Việc bán kèm hoặc phân phối lại image cần đánh giá theo điều khoản Oracle. |
 | [Antigravity CLI](https://antigravity.google/) | Dịch vụ và binary bên ngoài, đăng nhập bằng tài khoản được cấp quyền. Nhà cung cấp quyết định điều khoản dịch vụ, hạn mức và quyền truy cập model. |
 | Chrome, Windows Speech/OCR, Media Foundation, Docker Desktop, Node.js và Python | Prerequisite do người vận hành cài. Chrome, Windows và Docker Desktop có điều khoản nhà cung cấp. Node.js MIT kèm notices tích hợp, Python PSF. |
-| Ảnh minh họa và âm thanh | Ảnh mẫu cũ do script/AI tạo. Nhạc Piano/Cello/Upbeat và SFX hiện tải từ Mixkit, nguồn và giấy phép nằm trong storage/music/catalog.json. Tư liệu của người dùng giữ quyền của chủ sở hữu. |
+| Tư liệu và âm thanh | Nhạc Piano/Cello/Upbeat và SFX tải từ Mixkit, nguồn và giấy phép nằm trong storage/music/catalog.json. Tư liệu của người dùng giữ quyền của chủ sở hữu. |
 
 Frontend giữ Next.js theo quyết định của chủ dự án. Bản Windows bỏ phụ thuộc tùy chọn bằng cấu hình npm, cài tường minh SWC, Oxide, Lightning CSS và resolver Windows. Sharp và libvips còn được khai báo tùy chọn trong lockfile upstream. Các binary này vắng mặt trong bản cài kiểm thử. `images.unoptimized` được bật.
 
 Danh mục ghi nhận giấy phép phần mềm. Quyền dùng tài khoản AI thương mại, nội dung đầu vào, codec và điều khoản khi bán lại dịch vụ cần đối chiếu riêng. Các binary cài ngoài và toàn bộ mã nguồn các hệ điều hành nằm ngoài phạm vi kiểm kê npm.
 
-### Font và ảnh mẫu của Frame Studio
+### Font của Studio
 
 | Tài sản | Giấy phép / xuất xứ |
 |---|---|
@@ -30,9 +29,7 @@ Danh mục ghi nhận giấy phép phần mềm. Quyền dùng tài khoản AI t
 | [Playfair Display](https://github.com/google/fonts/tree/main/ofl/playfairdisplay) | SIL Open Font License 1.1 |
 | [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) | SIL Open Font License 1.1 |
 
-Các font gốc cùng thông báo OFL nằm trong `src/main/frontend/public/studio-fonts`. Bốn ảnh minh họa resort, kiến trúc, đồ uống và phòng khám được tạo riêng bằng ImageGen cho thư viện mẫu. Chúng không phải ảnh trên hai kênh tham khảo.
-
-Ba thẻ biểu đồ kinh tế được vẽ trong dự án từ [thông cáo tình hình giá năm 2024 của Tổng cục Thống kê](https://www.nso.gov.vn/du-lieu-va-so-lieu-thong-ke/2025/01/thong-cao-bao-chi-ve-tinh-hinh-gia-thang-muoi-hai-quy-iv-va-nam-2024/).
+Các font gốc cùng thông báo OFL nằm trong `src/main/frontend/public/studio-fonts`.
 
 
 ## Giọng Việt chạy trên máy

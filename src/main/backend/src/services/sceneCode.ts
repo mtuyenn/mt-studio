@@ -1,5 +1,11 @@
 import {transform} from 'esbuild';
 import ts from 'typescript';
+import {Easing} from 'remotion';
+import {z} from 'zod';
+const supportedEasing=new Set(Object.getOwnPropertyNames(Easing).filter(name=>typeof Reflect.get(Easing,name)==='function'));
+export const scenePatchSchema=z.object({replacements:z.array(z.object({
+ search:z.string().min(1).max(1400),replace:z.string().max(2800),
+})).min(1).max(12)});
 const allowed=new Set(['@studio/video','react','remotion','@remotion/shapes','@remotion/paths','@remotion/layout-utils','@remotion/rough-notation','@remotion/transitions',...['fade','slide','wipe','flip','clock-wipe'].map(name=>'@remotion/transitions/'+name)]);
 export function patchScene(source:string,replacements:{search:string;replace:string}[]){
  for(const {search,replace} of replacements){
@@ -34,14 +40,23 @@ export async function compileScene(source:string){
  const cached=compiled.get(source);if(cached)return cached;
  const file=ts.createSourceFile('scene.tsx',source,ts.ScriptTarget.ESNext,true,ts.ScriptKind.TSX);
  const revealNames=new Set<string>();
+ const easingNames=new Set<string>();
  for(const statement of file.statements){
-  if(!ts.isImportDeclaration(statement)||!ts.isStringLiteral(statement.moduleSpecifier)||statement.moduleSpecifier.text!=='@studio/video')continue;
+  if(!ts.isImportDeclaration(statement)||!ts.isStringLiteral(statement.moduleSpecifier))continue;
+  const module=statement.moduleSpecifier.text;
+  const names=module==='@studio/video'?revealNames:module==='remotion'?easingNames:undefined;
+  if(!names)continue;
+  const api=module==='remotion'?'Easing':'Reveal';
   const imports=statement.importClause?.namedBindings;
-  if(imports&&ts.isNamespaceImport(imports))revealNames.add(imports.name.text+'.Reveal');
+  if(imports&&ts.isNamespaceImport(imports))names.add(imports.name.text+'.'+api);
   if(imports&&ts.isNamedImports(imports))for(const item of imports.elements)
-   if((item.propertyName||item.name).text==='Reveal')revealNames.add(item.name.text);
+   if((item.propertyName||item.name).text===api)names.add(item.name.text);
  }
  const visit=(n:ts.Node)=>{
+  if((ts.isPropertyAccessExpression(n)||ts.isElementAccessExpression(n))&&easingNames.has(n.expression.getText(file))){
+   const name=ts.isPropertyAccessExpression(n)?n.name.text:ts.isStringLiteralLike(n.argumentExpression)?n.argumentExpression.text:undefined;
+   if(name&&!supportedEasing.has(name))throw Error('Remotion Easing.'+name+' is unavailable. Use a supported easing: '+[...supportedEasing].join(', ')+'. Use Easing.poly(4) for quartic curves.');
+  }
   if((ts.isJsxOpeningElement(n)||ts.isJsxSelfClosingElement(n))&&revealNames.has(n.tagName.getText(file))){
    for(const attr of n.attributes.properties){
     if(!ts.isJsxAttribute(attr)||!['from','frames','distance'].includes(attr.name.getText(file)))continue;

@@ -14,6 +14,7 @@ import * as Wipe from '@remotion/transitions/wipe';
 import * as Flip from '@remotion/transitions/flip';
 import * as ClockWipe from '@remotion/transitions/clock-wipe';
 import {AbsoluteFill,Audio,Img,OffthreadVideo,Sequence,interpolate,spring,useCurrentFrame,useVideoConfig,delayRender,continueRender,cancelRender} from 'remotion';
+import {replaceAssignedSourceLiteral} from '../../../../shared/sceneSource';
 import {duration,tracks,type Clip,type TimelineState} from '../../../../shared/types';
 
 export type StudioProps={timeline:TimelineState;api:string;editable?:boolean};
@@ -60,17 +61,18 @@ function LegacySvg({clip,api}:{clip:Clip;api:string}){
 }
 function Visual({clip,api}:{clip:Clip;api:string}){
  const frame=useCurrentFrame();const {fps}=useVideoConfig();
- const Scene=useMemo(()=>clip.code?sceneComponent(clip.code):null,[clip.code]);
+ const Scene=useMemo(()=>clip.code?sceneComponent(replaceAssignedSourceLiteral(clip.code,clip.media,api+(clip.media||''))):null,[clip.code,clip.media,api]);
  if(Scene)return <Scene mediaUrl={clip.media?api+clip.media:undefined} cues={clip.cues||[]} resolveCue={(phrase:string)=>resolveCue(clip.cues||[],phrase)} cueFrame={(phrase:string,fallback=0)=>resolveCue(clip.cues||[],phrase)?.at??fallback} sceneDurationInFrames={clip.duration} speechDurationInFrames={clip.speechFrames||clip.motionFrames||clip.duration} durationInFrames={clip.speechFrames?clip.duration:clip.motionFrames||clip.sourceFrames||clip.duration} narration={clip.text||''} frame={frame} fps={fps}/>;
  if(clip.svg)return <LegacySvg clip={clip} api={api}/>;
  return clip.media?<Img src={api+clip.media} style={{width:'100%',height:'100%',objectFit:clip.fit||'contain',objectPosition:`${(clip.focalX??.5)*100}% ${(clip.focalY??.5)*100}%`,transform:`scale(${1+frame/Math.max(1,clip.duration)*.045})`}}/>:null;
 }
 function TextLayer({clip,api,editable}:{clip:Clip;api:string;editable?:boolean}){
+ const ink=clip.media?.match(/^\/media\/templates\/pro-ink-([a-f0-9]{6})\.png$/i)?.[1];
  const frame=useCurrentFrame(),{fps}=useVideoConfig();const p=spring({frame,fps,config:{damping:20}});
- return <div data-layer={clip.id} onPointerDown={editable?event=>{event.preventDefault();const start={x:event.clientX,y:event.clientY};const bounds=event.currentTarget.closest('[data-stage]')!.getBoundingClientRect();const target=event.currentTarget;
+ return <div data-layer={clip.id} onPointerDown={editable?event=>{event.stopPropagation();event.preventDefault();const start={x:event.clientX,y:event.clientY};const bounds=event.currentTarget.closest('[data-stage]')!.getBoundingClientRect();const target=event.currentTarget;
   parent.postMessage({studio:true,kind:'select',id:clip.id},'*');target.setPointerCapture(event.pointerId);
   target.onpointermove=e=>parent.postMessage({studio:true,kind:'drag',id:clip.id,x:Math.max(0,Math.min(1,(clip.x??.08)+(e.clientX-start.x)/bounds.width)),y:Math.max(0,Math.min(1,(clip.y??.5)+(e.clientY-start.y)/bounds.height))},'*');target.onpointerup=()=>{target.onpointermove=null;};
- }:undefined} style={{position:'absolute',left:(clip.x??.08)*1080,top:(clip.y??.5)*useVideoConfig().height,maxWidth:930,fontSize:clip.size||55,lineHeight:1.25,fontWeight:700,color:'white',opacity:p,transform:`translateY(${(1-p)*24}px)`,cursor:editable?'move':undefined}}>{clip.media?<Img src={api+clip.media} style={{maxWidth:200,maxHeight:100}}/>:clip.text}</div>;
+ }:undefined} style={{position:'absolute',left:(clip.x??.08)*1080,top:(clip.y??.5)*useVideoConfig().height,maxWidth:930,fontSize:clip.size||55,lineHeight:1.25,fontWeight:700,color:ink?'#'+ink:'white',opacity:p,transform:`translateY(${(1-p)*24}px)`,cursor:editable?'move':undefined}}>{clip.media&&!ink?<Img src={api+clip.media} style={{maxWidth:200,maxHeight:100}}/>:clip.text}</div>;
 }
 function AudioLayer({clip,api,music,timeline}:{clip:Clip;api:string;music:boolean;timeline:TimelineState}){
  const volume=(frame:number)=>{

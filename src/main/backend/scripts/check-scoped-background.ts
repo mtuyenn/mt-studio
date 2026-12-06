@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {applyTimelineEdit,requestTimelineEdit} from '../src/services/chatEdit';
 import {validate} from '../src/services/validate';
+import {checkSceneContent,contentKey} from '../src/services/sceneContent';
 import {compileScene,insertUnderlay} from '../src/services/sceneCode';
 import {outroEvidence} from '../src/services/outroReview';
 import {appendChannelOutro,configureChannelProfile} from '../src/services/channelOutro';
@@ -29,7 +30,11 @@ const jsx='<div style={{position:"absolute",inset:0,background:"radial-gradient(
 const instruction='Chỉ thêm lớp nền chìm chuyển động nhẹ ở cảnh body. Giữ nguyên toàn bộ hình và chữ cũ, giọng, âm thanh và thời điểm của từng clip.';
 const patch=process.argv.includes('--model')?await requestTimelineEdit(detail,t,'Chú thích',instruction,'body'):{summary:'Thêm nền',edits:[{scene:'body',underlay:{before:anchor,jsx}}]};
 assert.equal(patch.edits.length,1);assert.ok(patch.edits[0].underlay,'Expected an insert-only background edit');
-const result=await applyTimelineEdit(detail,t,'Chú thích',patch,instruction);
+const nextTsx=insertUnderlay(tsx,patch.edits[0].underlay!.before,patch.edits[0].underlay!.jsx);
+const approved={sceneId:'body',line:'',source:null,screenText:['Giữ nguyên tiêu đề'],tsx:nextTsx};
+detail.plan={scenes:[approved]} as Detail['plan'];
+assert.equal((await checkSceneContent(approved)).pass,true);
+const result=await applyTimelineEdit(detail,t,'Chú thích',patch,instruction,{body:{input:contentKey(approved),tsx:nextTsx}});
 const edited=result.timeline.tracks.visual[0];
 assert.equal(edited.tsx,insertUnderlay(tsx,patch.edits[0].underlay!.before,patch.edits[0].underlay!.jsx));
 assert.deepEqual({...result.timeline,tracks:{...result.timeline.tracks,visual:[{...edited,tsx,code:body.code},...result.timeline.tracks.visual.slice(1)]}},t);

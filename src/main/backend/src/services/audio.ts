@@ -11,7 +11,7 @@ export async function audioAsset(id:string){
  return {...asset,media:'/media/music/'+asset.file,frames:Math.ceil(Number(probe.stdout)*30)};
 }
 export function declaredSounds(scene:Plan['scenes'][number]){
- if(scene.sounds?.length)return scene.sounds;
+ if(scene.sounds)return scene.sounds;
  const sounds:NonNullable<Plan['scenes'][number]['sounds']>=[];
  const source=scene.tsx||scene.svg||'';const pattern=/data-fx\s*=\s*["']([^"']+)["']([^>]*?)(?:>|\/?>)/g;
  for(const match of source.matchAll(pattern)){const fx=match[1];const effect=fx==='pop'?'pop':fx==='click'?'click':/slide|wipe|whoosh/.test(fx)?'whoosh':null;if(!effect)continue;
@@ -22,6 +22,8 @@ export async function soundClips(scene:Plan['scenes'][number],start:number,lengt
  const clips:Clip[]=[];const occupied=new Set<number>();
  for(const sound of declaredSounds(scene)){
   const cue=sound.word?resolveCue(cues,sound.word):undefined;
+  // A phrase removed or moved by a scene edit must not fire at its old fallback.
+  if(sound.word&&!cue)continue;
   const at=cue?cue.at:Math.round(sound.at*30);if(at>=length||occupied.has(at))continue;occupied.add(at);
   const asset=await audioAsset(sound.effect);clips.push({id:crypto.randomUUID(),scene:'sfx',label:asset.title,start:start+at,duration:Math.min(length-at,asset.frames),sourceFrames:asset.frames,offset:0,media:asset.media,volume:sound.volume??.3,sfx:true,cuePhrase:sound.word,cueFallback:Math.round(sound.at*30),cueTiming:cue});
  }return clips;

@@ -10,7 +10,7 @@ export const channelOutroScene = 'channel-outro';
 const asset = 'follow-chuyen-doi-so-viet-06295a98f763389a9a60';
 
 export function configureChannelProfile(profile:ChannelProfile|null|undefined) {
-  if (!profile || profile.outro || profile.name.normalize('NFC').trim().toLocaleLowerCase('vi') !== defaultChannelProfile.name.toLocaleLowerCase('vi')) return profile;
+  if (!profile || profile.preset==='custom' || profile.outro || profile.name.normalize('NFC').trim().toLocaleLowerCase('vi') !== defaultChannelProfile.name.toLocaleLowerCase('vi')) return profile;
   const outro = {
     media: '/media/templates/' + asset + '.mp4',
     audio: '/media/music/' + asset + '.wav',

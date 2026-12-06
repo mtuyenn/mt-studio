@@ -1,0 +1,10 @@
+import path from 'node:path';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {startLocal} from '../src/main/gateway/ssh-relay.mjs';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const pair=await readFile(path.join(root,'target/telegram-cloud.local.env'),'utf8');
+const value=pair.match(/^TELEGRAM_BRIDGE_KEY=([^\r\n]+)/m)?.[1];
+if(!value)throw Error('Chưa có tệp ghép nối Telegram.');
+const key=value.startsWith('"')?JSON.parse(value):value;
+await startLocal({key});

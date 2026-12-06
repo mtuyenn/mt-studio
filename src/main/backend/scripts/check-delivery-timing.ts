@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {mock} from 'node:test';
+import {db} from '../src/config/db';
+let reviews=0,expectedMinimum=5.6,expectedSeconds=14;
+mock.module('../src/services/voice.ts',{exports:{voice:async()=>({frames:420,media:'/media/voice/timing-fixture.wav',voiceUsed:'vieneu-hai-dang',spoken:'Fixture',cues:[]}),pronounce:(s:string)=>s}});
+mock.module('../src/services/agents/cli.ts',{exports:{model:'delivery-timing-fixture',ask:async(schema:any,_instructions:string,data:any)=>{
+ reviews++;
+ const scene=data.story.scenes[0];
+ assert.equal(data.story.scenes.length,1,'only the changed scene belongs in a planning recheck');
+ assert.equal(data.story.scope.outline.length,2,'unchanged context remains in the compact outline');
+ assert.equal(scene.minimumVisualSeconds,expectedMinimum);
+ assert.equal(scene.narrationSeconds,14);
+ assert.equal(scene.seconds,expectedSeconds);
+ assert.equal(scene.timingBasis,'synthesized-audio');
+ assert.equal(scene.durationSeconds,undefined,'a minimum hold must not masquerade as actual speech duration');
+ return schema.parse({duplicates:false,reason:'Timing contract fixture',storyIssues:[{sceneId:'target',reason:'Show the approved words in two readable states.',kind:'production',scope:'scene'}]});
+}}});
+const {ensureDelivery}=await import('../src/services/roughCut');
+const id=crypto.randomUUID();
+const scene={sceneId:'target',line:Array(58).fill('từ').join(' '),screenText:[],visualBrief:'Follow the speech',source:null,durationSeconds:5.6};
+const unchanged={...scene,sceneId:'context',line:'Unchanged context'};
+const next={visualIdentity:{concept:'Fixture'},scenes:[scene,unchanged],caption:''} as any;
+const round:any={fidelity:{pass:true,issues:[]}};
+const draft={id,format:'video',channel:'TikTok',sources:[],brand:{voice:'vieneu-hai-dang',dictionary:{}},state:{repairs:{rounds:[round]},designNote:'A concise overview'},plan:{scenes:[{...scene,line:'Previous'},unchanged]}} as any;
+try{
+ await db.query("INSERT INTO drafts(id,format,channel,template,topic) VALUES (?,'video','TikTok','auto','[TEST] measured planning timing')",[id]);
+ await db.query("INSERT INTO jobs(draft_id,status,state,events) VALUES (?,'failed',?,JSON_ARRAY())",[id,JSON.stringify(draft.state)]);
+ assert.equal(await ensureDelivery(draft,round,{},next,{},'review'),false);
+ assert.deepEqual(round.productionNotes.target,['Show the approved words in two readable states.']);
+ assert.equal(next.scenes[0].line,scene.line,'implementation guidance must not change approved factual text');
+ assert.equal(round.deliveryCorrections,0,'layout notes consume no story rewrite round');
+ assert.equal(await ensureDelivery(draft,round,{},next,{},'review'),false);
+ assert.equal(reviews,1,'unchanged measured evidence must reuse its planning review');
+ expectedMinimum=20;expectedSeconds=20;next.scenes[0].durationSeconds=20;
+ assert.equal(await ensureDelivery(draft,round,{},next,{},'review'),false);assert.equal(reviews,2);
+ draft.plan=structuredClone(next);const localRound:any={fidelity:{pass:true,issues:[]}};
+ assert.equal(await ensureDelivery(draft,localRound,{},next,{},'review'),false);
+ assert.equal(reviews,2,'a retained design note cannot reopen narrative planning for an unchanged visual or caption repair');
+ console.log('PASS a 5.6-second minimum with 14-second speech is reviewed as 14 seconds; a deliberate 20-second hold remains 20 seconds. Unchanged evidence reuses review. Voice durations and model verdicts are fixtures; no media quality claim.');
+}finally{await db.query('DELETE FROM jobs WHERE draft_id=?',[id]);await db.query('DELETE FROM drafts WHERE id=?',[id]);await db.end();}

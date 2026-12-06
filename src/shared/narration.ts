@@ -17,8 +17,19 @@ function numberVi(n:number):string {
  if(n<1000000)return numberVi(Math.floor(n/1000))+' nghìn'+(n%1000?' '+(n%1000<100?'không trăm ':'')+(n%1000<10?'linh ':'')+numberVi(n%1000):'');
  return String(n);
 }
+const romanHeadings=/(?<![\p{L}\p{N}])(phụ lục|chương|mục|phần|tập|quyển|nghị định)(\s+)([IVXLCDMⅠ-Ⅿ]+)(?![\p{L}\p{N}/])/giu;
+const romanValues:Record<string,number>={I:1,V:5,X:10,L:50,C:100,D:500,M:1000};
+export function spokenRomanHeadings(text:string,only?:string):string{
+ return text.replace(romanHeadings,(match:string,heading:string,space:string,raw:string)=>{
+  const roman=raw.normalize('NFKC').toUpperCase();
+  if(raw!==raw.toUpperCase()||!roman||!/^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/.test(roman))return match;
+  if(only&&`${heading} ${roman}`.toLocaleLowerCase('vi')!==only)return match;
+  const number=[...roman].reduce((sum,s,index)=>sum+(romanValues[s]<(romanValues[roman[index+1]]||0)?-romanValues[s]:romanValues[s]),0);
+  return heading+space+numberVi(number);
+ });
+}
 export function speechTokens(text:string):string[]{
- return text.normalize('NFC').toLocaleLowerCase('vi')
+ return spokenRomanHeadings(text.normalize('NFC')).toLocaleLowerCase('vi')
  .replace(/\b(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}))?\b/g,(_,d,m,y)=>numberVi(+d)+' tháng '+numberVi(+m)+(y?' năm '+numberVi(+y):''))
  .replace(/\b\d{1,6}\b/g,n=>numberVi(+n))
  .replace(/\bngàn\b/gu,'nghìn').replace(/\blẻ\b/gu,'linh')

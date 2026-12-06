@@ -4,6 +4,7 @@ import type {Request,Response} from 'express';
 import {z} from 'zod';
 import {Problem} from '../config/db';
 import {createDraft,type Input} from '../models/studio';
+import {rm} from 'node:fs/promises';
 
 export const template=z.enum(templateIds);
 const voiceIds=voices.map(v=>v.id);
@@ -11,6 +12,8 @@ const voiceIds=voices.map(v=>v.id);
 export const draftForm=z.object({
   channelName:z.string().trim().min(1).max(160).default(defaultChannelProfile.name),
   channelTopic:z.string().trim().max(240).default(''),
+  channelPreset:z.enum(['chuyen-doi-so-viet','custom']).optional(),
+  channelInstructions:z.string().trim().max(8000).optional(),
   skillId:z.string().uuid().optional(),
   format:z.enum(['post','video']),
   channel:z.enum(['Facebook','Threads','TikTok']),
@@ -22,7 +25,8 @@ export const draftForm=z.object({
  });
 
 export async function submit(req:Request,res:Response){
- const {format,channel,template:design,text,urls,topic,voice,skillId,channelName,channelTopic}=draftForm.parse(req.body);
+ try{
+ const {format,channel,template:design,text,urls,topic,voice,skillId,channelName,channelTopic,channelPreset,channelInstructions}=draftForm.parse(req.body);
 
  const inputs:Input[]=(req.files as Express.Multer.File[]||[]).map(f=>({
   kind:f.mimetype==='application/pdf'?'pdf':'image',
@@ -46,7 +50,11 @@ export async function submit(req:Request,res:Response){
   topic?.trim()||null,
   format==='video'&&voice?voice:undefined,
   skillId,
-  {name:channelName,topic:channelTopic}
+  {name:channelName,topic:channelTopic,preset:channelPreset,instructions:channelInstructions}
  );
  res.status(202).json({id});
+ }catch(error){
+  await Promise.all((req.files as Express.Multer.File[]||[]).map(file=>rm(file.path,{force:true})));
+  throw error;
+ }
 }

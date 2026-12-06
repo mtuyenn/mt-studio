@@ -31,14 +31,18 @@ async function download(raw:string,type:'page'|'image',depth=0):Promise<Resource
  });
  return typeof result==='string'?download(result,type,depth+1):result;
 }
-async function webpage(raw:string){
- const page=await download(raw,'page');
- const $=cheerio.load(page.body.toString('utf8'));$('style,script,noscript,svg,nav,footer').remove();
- const main=$('main').first().length?$('main').first():$('article').first().length?$('article').first():$('body');
+export function extractWebpage(html:string){
+ const $=cheerio.load(html);$('style,script,noscript,svg,nav,footer,aside,[role="complementary"]').remove();
+ const main=$('[itemprop="articleBody"]').first().length?$('[itemprop="articleBody"]').first():$('article').first().length?$('article').first():$('main').first().length?$('main').first():$('body');
  const featured=$('meta[property="og:image"]').attr('content')||main.find('img').first().attr('src');
  main.find('p,h1,h2,h3,li,br,tr').append('\n');
  const text=[$('title').text(),main.text()].map(s=>s.replace(/[\t ]+/g,' ').trim()).filter(Boolean).join('\n');
- return {text,featured:featured?new URL(featured,page.url).href:null};
+ return {text,featured:featured||null};
+}
+async function webpage(raw:string){
+ const page=await download(raw,'page');
+ const result=extractWebpage(page.body.toString('utf8'));
+ return {...result,featured:result.featured?new URL(result.featured,page.url).href:null};
 }
 async function inspect(kind:'image'|'pdf',file:string){
  const output=await run(process.env.PYTHON||'python',['scripts/extract.py',kind,file],{encoding:'utf8',timeout:45000,maxBuffer:5_000_000,windowsHide:true});

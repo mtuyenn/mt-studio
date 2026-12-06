@@ -1,4 +1,4 @@
-import {type NarrationCue} from '../../../../shared/narration';
+import {spokenRomanHeadings,type NarrationCue} from '../../../../shared/narration';
 import {checkFFmpeg,ffmpeg,ffprobe} from '../config/media';
 import {existsSync} from 'node:fs';
 import {writeFile,readFile,rm} from 'node:fs/promises';
@@ -12,9 +12,10 @@ import {narrationTiming,localTimingVersion} from './narrationTiming';
 export interface VoiceProvider {synthesize(spoken:string,voice:string,file:string):Promise<unknown>}
 export function pronounce(text:string,dict:Brand['dictionary']){
  const keys=Object.keys(dict).sort((a,b)=>b.length-a.length);
- if(!keys.length)return text;
+ if(!keys.length)return spokenRomanHeadings(text);
  const escape=(s:string)=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
- return text.replace(new RegExp('(?<![\\p{L}\\p{N}])('+keys.map(escape).join('|')+')(?![\\p{L}\\p{N}])','giu'),match=>dict[keys.find(k=>k.toLowerCase()===match.toLowerCase())!]||match);
+ const replaced=text.replace(new RegExp('(?<![\\p{L}\\p{N}])('+keys.map(escape).join('|')+')(?![\\p{L}\\p{N}])','giu'),match=>dict[keys.find(k=>k.toLowerCase()===match.toLowerCase())!]||match);
+ return spokenRomanHeadings(replaced);
 }
 const windows:VoiceProvider={async synthesize(spoken,id,file){const txt=file+'.txt';await writeFile(txt,spoken,'utf8');try{await run('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File','scripts/speak.ps1',txt,file,id],{timeout:60000,windowsHide:true});}finally{await rm(txt,{force:true});}}};
 const edgeNeural={async synthesize(spoken:string,voiceId:string,file:string){
@@ -46,6 +47,10 @@ const commercial:VoiceProvider={async synthesize(text,voice,file){
  if(!r.ok)throw Error('Voice API HTTP '+r.status);await writeFile(file,new Uint8Array(await r.arrayBuffer()));
 }};
 
+export function voiceCacheFiles(text:string,brand:Brand,override?:string){
+ const spoken=override?.trim()||pronounce(text,brand.dictionary),identity=[spoken,brand.voice,process.env.VOICE_PROVIDER||'auto'];
+ return [identity,...(brand.voice.startsWith('vieneu-')?[[...identity,localTimingVersion]]:[])].map(input=>path.join(storage,'voice',createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0,32)+'.wav'));
+}
 async function synthesize(text:string,brand:Brand,override?:string){
  const spoken=override?.trim()||pronounce(text,brand.dictionary);const identity=[spoken,brand.voice,process.env.VOICE_PROVIDER||'auto'];
  const legacy=createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,32);

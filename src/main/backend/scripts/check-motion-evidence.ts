@@ -8,6 +8,12 @@ try{
  const t:any={fps:30,tracks:{visual:[{scene:'first',start:0,duration:45},{scene:'second',start:45,duration:45}]}};
  const first=await focusPictures(t,file,dir,[1,2],[]);
  const before=await evidenceFileIdentity(first[0].file);
+ const {repairStillPages}=await import('../src/services/motionEvidence');
+ const pages=await repairStillPages(dir,first,true);
+ assert.equal(pages.files.length,1);
+ assert.deepEqual(pages.stills.map(s=>[s.frame,s.photoIndex,s.cell]),[[1,0,0],[2,0,1]]);
+ const hash=async(file:string,filter:string)=>(await run(ffmpeg,['-v','error','-i',file,'-vf',filter+',format=rgb24','-f','hash','-hash','sha256','-'],{windowsHide:true})).stdout;
+ for(const [cell,shot] of first.entries())assert.equal(await hash(shot.file,'null'),await hash(pages.files[0],'crop=360:640:'+cell*360+':0'));
  const result=await motionEvidence(t,file,dir,[]);
  assert.equal(result.strips.length,2);assert.ok(result.shots.length>20);
  assert.equal(await evidenceFileIdentity(first[0].file),before,'second extraction must not overwrite focus evidence');

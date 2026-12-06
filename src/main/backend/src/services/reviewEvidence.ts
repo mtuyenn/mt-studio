@@ -1,4 +1,5 @@
 import {frameSelection} from './frameSelection';
+import {citedReviewFrames} from './reviewFrames';
 import {realpath,readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {storage,Problem} from '../config/db';
@@ -11,8 +12,8 @@ export async function evidenceFileIdentity(file:string){
  if(!normalize(resolved).startsWith(normalize(root+path.sep)))throw new Problem(409,'Review artifact is outside storage');
  return fileIdentity(resolved);
 }
-export async function captureEvidence(packet:string,images:string[],shots:{file:string;frame:number;scene:string}[],renderManifest:string){
- const files=[...new Set([packet,renderManifest,...images,...shots.map(s=>s.file)])];
+export async function captureEvidence(packet:string,images:string[],shots:{file:string;frame:number;scene:string}[],renderManifest:string,additional:string[]=[]){
+ const files=[...new Set([packet,renderManifest,...additional,...images,...shots.map(s=>s.file)])];
  return {files:await Promise.all(files.map(async file=>({file,hash:await evidenceFileIdentity(file)}))),images,shots:shots.map(({file,frame,scene})=>({file,frame,scene}))};
 }
 export function receiptHash(receipt:any){const {receiptHash:ignored,...body}=receipt;return fingerprint(body);}
@@ -37,6 +38,7 @@ export function editReviewFrames(instruction:string,reference:TimelineState,curr
  for(const match of instruction.matchAll(/(?:giây\s+(?:thứ\s+)?(\d+(?:[.,]\d+)?)|(?:ở|tại|lúc|đoạn|at)\s+(\d+(?:[.,]\d+)?)\s*(?:giây|seconds?|s)\b)/giu)){
   times.push(Number((match[1]??match[2]).replace(',','.')));
  }
+ for(const frame of citedReviewFrames(instruction))times.push(frame/reference.fps);
  for(const seconds of times){
   const at=Math.round(seconds*reference.fps);
   for(const before of reference.tracks.visual.filter(c=>c.start<=at&&at<c.start+c.duration)){

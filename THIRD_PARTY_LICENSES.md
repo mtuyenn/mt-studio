@@ -4,24 +4,23 @@ Danh mục áp dụng cho mã hiện tại và bản cài Windows x64. Chạy `n
 
 | Thành phần | Quyền sử dụng và phạm vi |
 |---|---|
-| [Remotion 4.0.547](https://www.remotion.dev/docs/license) | Renderer, bundler và Player dùng giấy phép Remotion riêng như LICENSE.md trong các gói. Được chủ dự án chọn thay bộ dựng cũ; không gán nhãn MIT cho các gói có giấy phép Remotion. Kiểm tra chính sách giấy phép hiện tại vẫn báo riêng các gói này để được rà soát rõ ràng. |
+| [Remotion 4.0.547](https://www.remotion.dev/docs/license) | Renderer, bundler và Player dùng giấy phép Remotion riêng như LICENSE.md trong các gói. Được chủ dự án chọn thay bộ dựng cũ; không gán nhãn MIT cho các gói có giấy phép Remotion. Danh mục ghi riêng giấy phép và văn bản đi kèm các gói này. |
 | [Mixkit](https://mixkit.co/license/) | Nhạc và SFX được tải cục bộ để phối vào video hoàn chỉnh, không đóng các MP3 gốc thành thư viện stock trong gói backend. Nguồn và giấy phép từng tệp ở storage/music/catalog.json. |
-| [HyperFrames](https://github.com/heygen-com/hyperframes/tree/230e5cd5a64ef9ec250105edf1c3df27ac98b0c8) | Apache-2.0. Nguồn lịch sử còn trong repo; không dùng cho preview hoặc render hiện tại. |
 | [React Timeline Editor](https://github.com/xzdarcy/react-timeline-editor) | Widget MIT, timeline-engine ISC theo manifest từng gói. Lưu LICENSE upstream cho widget. |
 | [Playwright](https://github.com/microsoft/playwright) | Apache-2.0. Gọi trình duyệt đã cài để chụp PNG/frame. Các thành phần nhúng và văn bản giấy phép được liệt kê bên dưới. |
 | [pypdf](https://github.com/py-pdf/pypdf) | BSD-3-Clause, 6.17.0. Cài gói cơ bản, đọc PDF có lớp chữ. |
-| [edge-tts 7.3.1](https://github.com/rany2/edge-tts/blob/master/LICENSE) | GNU LGPL v3. Client Python tùy chọn do quản trị viên cài trên máy chủ để gọi giọng Edge trực tuyến. Gói ZIP backend chỉ chứa adapter. Dịch vụ tổng hợp giọng của Microsoft có điều khoản riêng. |
+| [edge-tts 7.3.1](https://github.com/rany2/edge-tts/blob/master/LICENSE) | GNU LGPL v3. Client Python tùy chọn do quản trị viên cài trên máy chủ để gọi giọng Edge trực tuyến. Mã backend gọi qua adapter. Dịch vụ tổng hợp giọng của Microsoft có điều khoản riêng. |
 | [FFmpeg](https://ffmpeg.org/legal.html) | FFmpeg LGPL cài ngoài dùng cho phân tích nguồn và chuyển đổi giọng đọc. Remotion renderer dùng binary của các gói @remotion; xem LICENSE/NOTICE của gói tương ứng. Không gán điều khoản của binary ngoài cho binary đi kèm Remotion. |
 | [MySQL Community Server](https://www.mysql.com/about/legal/licensing/oem/) | GPL, dịch vụ Docker riêng do khách hàng tải. mysql2 dùng trong ứng dụng có giấy phép MIT. Việc bán kèm hoặc phân phối lại image cần đánh giá theo điều khoản Oracle. |
 | [Antigravity CLI](https://antigravity.google/) | Dịch vụ và binary bên ngoài, đăng nhập bằng tài khoản được cấp quyền. Nhà cung cấp quyết định điều khoản dịch vụ, hạn mức và quyền truy cập model. |
 | Chrome, Windows Speech/OCR, Media Foundation, Docker Desktop, Node.js và Python | Prerequisite do người vận hành cài. Chrome, Windows và Docker Desktop có điều khoản nhà cung cấp. Node.js MIT kèm notices tích hợp, Python PSF. |
-| Ảnh minh họa và âm thanh | Ảnh mẫu cũ do script/AI tạo. Nhạc Piano/Cello/Upbeat và SFX hiện tải từ Mixkit, nguồn và giấy phép nằm trong storage/music/catalog.json. Tư liệu của người dùng giữ quyền của chủ sở hữu. |
+| Tư liệu và âm thanh | Nhạc Piano/Cello/Upbeat và SFX tải từ Mixkit, nguồn và giấy phép nằm trong storage/music/catalog.json. Tư liệu của người dùng giữ quyền của chủ sở hữu. |
 
 Frontend giữ Next.js theo quyết định của chủ dự án. Bản Windows bỏ phụ thuộc tùy chọn bằng cấu hình npm, cài tường minh SWC, Oxide, Lightning CSS và resolver Windows. Sharp và libvips còn được khai báo tùy chọn trong lockfile upstream. Các binary này vắng mặt trong bản cài kiểm thử. `images.unoptimized` được bật.
 
 Danh mục ghi nhận giấy phép phần mềm. Quyền dùng tài khoản AI thương mại, nội dung đầu vào, codec và điều khoản khi bán lại dịch vụ cần đối chiếu riêng. Các binary cài ngoài và toàn bộ mã nguồn các hệ điều hành nằm ngoài phạm vi kiểm kê npm.
 
-### Font và ảnh mẫu của Frame Studio
+### Font của Studio
 
 | Tài sản | Giấy phép / xuất xứ |
 |---|---|
@@ -30,9 +29,7 @@ Danh mục ghi nhận giấy phép phần mềm. Quyền dùng tài khoản AI t
 | [Playfair Display](https://github.com/google/fonts/tree/main/ofl/playfairdisplay) | SIL Open Font License 1.1 |
 | [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) | SIL Open Font License 1.1 |
 
-Các font gốc cùng thông báo OFL nằm trong `src/main/frontend/public/studio-fonts`. Bốn ảnh minh họa resort, kiến trúc, đồ uống và phòng khám được tạo riêng bằng ImageGen cho thư viện mẫu. Chúng không phải ảnh trên hai kênh tham khảo.
-
-Ba thẻ biểu đồ kinh tế được vẽ trong dự án từ [thông cáo tình hình giá năm 2024 của Tổng cục Thống kê](https://www.nso.gov.vn/du-lieu-va-so-lieu-thong-ke/2025/01/thong-cao-bao-chi-ve-tinh-hinh-gia-thang-muoi-hai-quy-iv-va-nam-2024/).
+Các font gốc cùng thông báo OFL nằm trong `src/main/frontend/public/studio-fonts`.
 
 
 ## Giọng Việt chạy trên máy
@@ -66,7 +63,7 @@ VieNeu v3 Turbo cùng bộ preset và MOSS Audio Tokenizer Nano ONNX công bố 
 | vieneu | 3.8.5 | Apache-2.0 |
 
 
-## Ngoại lệ Next.js có mặt trên Windows
+## Giấy phép khác có mặt trong bản cài
 
 - @isaacs/nonrecursive-glob-match — BlueOak-1.0.0
 - @remotion/bundler — SEE LICENSE IN LICENSE.md
@@ -77,6 +74,7 @@ VieNeu v3 Turbo cùng bộ preset và MOSS Audio Tokenizer Nano ONNX công bố 
 - @remotion/renderer — SEE LICENSE IN LICENSE.md
 - @remotion/sdk — SEE LICENSE IN LICENSE.md
 - @remotion/studio-protocol — SEE LICENSE IN LICENSE.md
+- @remotion/transitions — SEE LICENSE IN LICENSE.md
 - @remotion/web-renderer — SEE LICENSE IN LICENSE.md
 - argparse — Python-2.0
 - caniuse-lite — CC-BY-4.0
@@ -86,10 +84,11 @@ VieNeu v3 Turbo cùng bộ preset và MOSS Audio Tokenizer Nano ONNX công bố 
 - memfs — Unlicense
 - minimatch — BlueOak-1.0.0
 - remotion — SEE LICENSE IN LICENSE.md
+- tweetnacl — Unlicense
 
-## Gói npm trong ba lockfile
+## Gói npm trong hai lockfile
 
-Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ điều hành khác hoặc phụ thuộc tùy chọn đã loại khỏi bản cài.
+Có 782 cặp tên và phiên bản. “lock only” là gói dành cho hệ điều hành khác hoặc phụ thuộc tùy chọn đã loại khỏi bản cài.
 
 | Thư viện | Phiên bản | Giấy phép | Phạm vi |
 |---|---|---|---|
@@ -113,6 +112,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [@babel/traverse](https://www.npmjs.com/package/@babel/traverse/v/7.29.15) | 7.29.15 | MIT | Frontend (dev) |
 | [@babel/types](https://www.npmjs.com/package/@babel/types/v/7.24.0) | 7.24.0 | MIT | Backend |
 | [@babel/types](https://www.npmjs.com/package/@babel/types/v/7.29.15) | 7.29.15 | MIT | Frontend (dev) |
+| [@dimforge/rapier3d-compat](https://www.npmjs.com/package/@dimforge/rapier3d-compat/v/0.12.0) | 0.12.0 | Apache-2.0 | Backend (dev) |
 | [@emnapi/core](https://www.npmjs.com/package/@emnapi/core/v/1.11.3) | 1.11.3 | MIT | Backend (lock only) |
 | [@emnapi/runtime](https://www.npmjs.com/package/@emnapi/runtime/v/1.11.3) | 1.11.3 | MIT | Backend (lock only), Frontend (lock only) |
 | [@emnapi/wasi-threads](https://www.npmjs.com/package/@emnapi/wasi-threads/v/1.2.3) | 1.2.3 | MIT | Backend (lock only) |
@@ -212,6 +212,11 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [@img/sharp-win32-x64](https://www.npmjs.com/package/@img/sharp-win32-x64/v/0.35.5) | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | Frontend (lock only) |
 | [@interactjs/types](https://www.npmjs.com/package/@interactjs/types/v/1.10.29) | 1.10.29 | MIT | Frontend |
 | [@isaacs/nonrecursive-glob-match](https://www.npmjs.com/package/@isaacs/nonrecursive-glob-match/v/1.1.0) | 1.1.0 | BlueOak-1.0.0 | Frontend (dev) |
+| [@jitl/quickjs-ffi-types](https://www.npmjs.com/package/@jitl/quickjs-ffi-types/v/0.32.0) | 0.32.0 | MIT | Backend |
+| [@jitl/quickjs-wasmfile-debug-asyncify](https://www.npmjs.com/package/@jitl/quickjs-wasmfile-debug-asyncify/v/0.32.0) | 0.32.0 | MIT | Backend |
+| [@jitl/quickjs-wasmfile-debug-sync](https://www.npmjs.com/package/@jitl/quickjs-wasmfile-debug-sync/v/0.32.0) | 0.32.0 | MIT | Backend |
+| [@jitl/quickjs-wasmfile-release-asyncify](https://www.npmjs.com/package/@jitl/quickjs-wasmfile-release-asyncify/v/0.32.0) | 0.32.0 | MIT | Backend |
+| [@jitl/quickjs-wasmfile-release-sync](https://www.npmjs.com/package/@jitl/quickjs-wasmfile-release-sync/v/0.32.0) | 0.32.0 | MIT | Backend |
 | [@jridgewell/gen-mapping](https://www.npmjs.com/package/@jridgewell/gen-mapping/v/0.3.13) | 0.3.13 | MIT | Backend, Frontend (dev) |
 | [@jridgewell/remapping](https://www.npmjs.com/package/@jridgewell/remapping/v/2.3.5) | 2.3.5 | MIT | Frontend (dev) |
 | [@jridgewell/resolve-uri](https://www.npmjs.com/package/@jridgewell/resolve-uri/v/3.1.3) | 3.1.3 | MIT | Backend, Frontend (dev) |
@@ -249,13 +254,16 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [@remotion/compositor-win32-x64-msvc](https://www.npmjs.com/package/@remotion/compositor-win32-x64-msvc/v/4.0.547) | 4.0.547 | SEE LICENSE IN LICENSE.md | Backend |
 | [@remotion/effects](https://www.npmjs.com/package/@remotion/effects/v/4.0.547) | 4.0.547 | SEE LICENSE IN LICENSE.md | Backend |
 | [@remotion/elevenlabs](https://www.npmjs.com/package/@remotion/elevenlabs/v/4.0.547) | 4.0.547 | MIT | Backend |
+| [@remotion/layout-utils](https://www.npmjs.com/package/@remotion/layout-utils/v/4.0.547) | 4.0.547 | MIT | Backend |
 | [@remotion/licensing](https://www.npmjs.com/package/@remotion/licensing/v/4.0.547) | 4.0.547 | MIT | Backend |
 | [@remotion/media](https://www.npmjs.com/package/@remotion/media/v/4.0.547) | 4.0.547 | SEE LICENSE IN LICENSE.md | Backend |
 | [@remotion/media-utils](https://www.npmjs.com/package/@remotion/media-utils/v/4.0.547) | 4.0.547 | MIT | Backend |
+| [@remotion/motion-blur](https://www.npmjs.com/package/@remotion/motion-blur/v/4.0.547) | 4.0.547 | MIT | Backend |
 | [@remotion/openai-whisper](https://www.npmjs.com/package/@remotion/openai-whisper/v/4.0.547) | 4.0.547 | MIT | Backend |
 | [@remotion/paths](https://www.npmjs.com/package/@remotion/paths/v/4.0.547) | 4.0.547 | MIT | Backend |
 | [@remotion/player](https://www.npmjs.com/package/@remotion/player/v/4.0.547) | 4.0.547 | SEE LICENSE IN LICENSE.md | Backend |
 | [@remotion/renderer](https://www.npmjs.com/package/@remotion/renderer/v/4.0.547) | 4.0.547 | SEE LICENSE IN LICENSE.md | Backend |
+| [@remotion/rough-notation](https://www.npmjs.com/package/@remotion/rough-notation/v/4.0.547) | 4.0.547 | MIT | Backend |
 | [@remotion/sdk](https://www.npmjs.com/package/@remotion/sdk/v/4.0.547) | 4.0.547 | SEE LICENSE IN LICENSE.md | Backend |
 | [@remotion/shapes](https://www.npmjs.com/package/@remotion/shapes/v/4.0.547) | 4.0.547 | MIT | Backend |
 | [@remotion/streaming](https://www.npmjs.com/package/@remotion/streaming/v/4.0.547) | 4.0.547 | MIT | Backend |
@@ -263,6 +271,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [@remotion/studio-protocol](https://www.npmjs.com/package/@remotion/studio-protocol/v/4.0.547) | 4.0.547 | SEE LICENSE IN LICENSE.md | Backend |
 | [@remotion/studio-shared](https://www.npmjs.com/package/@remotion/studio-shared/v/4.0.547) | 4.0.547 | MIT | Backend |
 | [@remotion/timeline-utils](https://www.npmjs.com/package/@remotion/timeline-utils/v/4.0.547) | 4.0.547 | MIT | Backend |
+| [@remotion/transitions](https://www.npmjs.com/package/@remotion/transitions/v/4.0.547) | 4.0.547 | SEE LICENSE IN LICENSE.md | Backend |
 | [@remotion/web-renderer](https://www.npmjs.com/package/@remotion/web-renderer/v/4.0.547) | 4.0.547 | SEE LICENSE IN LICENSE.md | Backend |
 | [@remotion/zod-types](https://www.npmjs.com/package/@remotion/zod-types/v/4.0.547) | 4.0.547 | MIT | Backend |
 | [@rspack/binding](https://www.npmjs.com/package/@rspack/binding/v/2.3.0) | 2.3.0 | MIT | Backend |
@@ -301,6 +310,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [@tailwindcss/turbopack](https://www.npmjs.com/package/@tailwindcss/turbopack/v/4.3.3) | 4.3.3 | MIT | Frontend (dev) |
 | [@tanstack/react-virtual](https://www.npmjs.com/package/@tanstack/react-virtual/v/3.14.9) | 3.14.9 | MIT | Backend |
 | [@tanstack/virtual-core](https://www.npmjs.com/package/@tanstack/virtual-core/v/3.17.7) | 3.17.7 | MIT | Backend |
+| [@tweenjs/tween.js](https://www.npmjs.com/package/@tweenjs/tween.js/v/23.1.3) | 23.1.3 | MIT | Backend (dev) |
 | [@tybys/wasm-util](https://www.npmjs.com/package/@tybys/wasm-util/v/0.10.5) | 0.10.5 | MIT | Backend (lock only) |
 | [@types/body-parser](https://www.npmjs.com/package/@types/body-parser/v/2.2.0) | 2.2.0 | MIT | Backend (dev) |
 | [@types/connect](https://www.npmjs.com/package/@types/connect/v/3.4.38) | 3.4.38 | MIT | Backend (dev) |
@@ -315,6 +325,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [@types/json-schema](https://www.npmjs.com/package/@types/json-schema/v/7.0.15) | 7.0.15 | MIT | Backend, Frontend (dev) |
 | [@types/json5](https://www.npmjs.com/package/@types/json5/v/0.0.29) | 0.0.29 | MIT | Frontend (dev) |
 | [@types/multer](https://www.npmjs.com/package/@types/multer/v/2.3.0) | 2.3.0 | MIT | Backend (dev) |
+| [@types/node](https://www.npmjs.com/package/@types/node/v/18.19.130) | 18.19.130 | MIT | Backend (dev) |
 | [@types/node](https://www.npmjs.com/package/@types/node/v/20.19.43) | 20.19.43 | MIT | Frontend (dev) |
 | [@types/node](https://www.npmjs.com/package/@types/node/v/26.6.10) | 26.6.10 | MIT | Backend |
 | [@types/prop-types](https://www.npmjs.com/package/@types/prop-types/v/15.7.15) | 15.7.15 | MIT | Frontend |
@@ -325,6 +336,10 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [@types/react-virtualized](https://www.npmjs.com/package/@types/react-virtualized/v/9.22.4) | 9.22.4 | MIT | Frontend |
 | [@types/send](https://www.npmjs.com/package/@types/send/v/1.2.1) | 1.2.1 | MIT | Backend (dev) |
 | [@types/serve-static](https://www.npmjs.com/package/@types/serve-static/v/2.2.0) | 2.2.0 | MIT | Backend (dev) |
+| [@types/ssh2](https://www.npmjs.com/package/@types/ssh2/v/1.15.6) | 1.15.6 | MIT | Backend (dev) |
+| [@types/stats.js](https://www.npmjs.com/package/@types/stats.js/v/0.17.4) | 0.17.4 | MIT | Backend (dev) |
+| [@types/three](https://www.npmjs.com/package/@types/three/v/0.187.0) | 0.187.0 | MIT | Backend (dev) |
+| [@types/webxr](https://www.npmjs.com/package/@types/webxr/v/0.5.24) | 0.5.24 | MIT | Backend (dev) |
 | [@typescript-eslint/eslint-plugin](https://www.npmjs.com/package/@typescript-eslint/eslint-plugin/v/8.74.0) | 8.74.0 | MIT | Frontend (dev) |
 | [@typescript-eslint/parser](https://www.npmjs.com/package/@typescript-eslint/parser/v/8.74.0) | 8.74.0 | MIT | Frontend (dev) |
 | [@typescript-eslint/project-service](https://www.npmjs.com/package/@typescript-eslint/project-service/v/8.74.0) | 8.74.0 | MIT | Frontend (dev) |
@@ -395,6 +410,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [array.prototype.flatmap](https://www.npmjs.com/package/array.prototype.flatmap/v/1.3.3) | 1.3.3 | MIT | Frontend (dev) |
 | [array.prototype.tosorted](https://www.npmjs.com/package/array.prototype.tosorted/v/1.1.4) | 1.1.4 | MIT | Frontend (dev) |
 | [arraybuffer.prototype.slice](https://www.npmjs.com/package/arraybuffer.prototype.slice/v/1.0.4) | 1.0.4 | MIT | Frontend (dev) |
+| [asn1](https://www.npmjs.com/package/asn1/v/0.2.6) | 0.2.6 | MIT | Backend |
 | [ast-types](https://www.npmjs.com/package/ast-types/v/0.16.1) | 0.16.1 | MIT | Backend |
 | [ast-types-flow](https://www.npmjs.com/package/ast-types-flow/v/0.0.8) | 0.0.8 | MIT | Frontend (dev) |
 | [async-function](https://www.npmjs.com/package/async-function/v/1.0.0) | 1.0.0 | MIT | Frontend (dev) |
@@ -405,6 +421,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [balanced-match](https://www.npmjs.com/package/balanced-match/v/1.0.2) | 1.0.2 | MIT | Frontend (dev) |
 | [balanced-match](https://www.npmjs.com/package/balanced-match/v/4.0.4) | 4.0.4 | MIT | Frontend (dev) |
 | [baseline-browser-mapping](https://www.npmjs.com/package/baseline-browser-mapping/v/2.11.39) | 2.11.39 | Apache-2.0 | Backend, Frontend |
+| [bcrypt-pbkdf](https://www.npmjs.com/package/bcrypt-pbkdf/v/1.0.2) | 1.0.2 | BSD-3-Clause | Backend |
 | [body-parser](https://www.npmjs.com/package/body-parser/v/2.4.0) | 2.4.0 | MIT | Backend |
 | [boolbase](https://www.npmjs.com/package/boolbase/v/1.0.0) | 1.0.0 | ISC | Backend |
 | [brace-expansion](https://www.npmjs.com/package/brace-expansion/v/1.1.22) | 1.1.22 | MIT | Frontend (dev) |
@@ -412,6 +429,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [braces](https://www.npmjs.com/package/braces/v/3.0.3) | 3.0.3 | MIT | Frontend (dev) |
 | [browserslist](https://www.npmjs.com/package/browserslist/v/4.29.6) | 4.29.6 | MIT | Backend, Frontend (dev) |
 | [buffer-from](https://www.npmjs.com/package/buffer-from/v/1.1.2) | 1.1.2 | MIT | Backend |
+| [buildcheck](https://www.npmjs.com/package/buildcheck/v/0.0.7) | 0.0.7 | MIT | Backend |
 | [busboy](https://www.npmjs.com/package/busboy/v/1.6.0) | 1.6.0 | MIT | Backend |
 | [bytes](https://www.npmjs.com/package/bytes/v/3.1.2) | 3.1.2 | MIT | Backend |
 | [call-bind](https://www.npmjs.com/package/call-bind/v/1.0.9) | 1.0.9 | MIT | Frontend (dev) |
@@ -435,6 +453,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [convert-source-map](https://www.npmjs.com/package/convert-source-map/v/2.0.0) | 2.0.0 | MIT | Frontend (dev) |
 | [cookie](https://www.npmjs.com/package/cookie/v/0.7.2) | 0.7.2 | MIT | Backend |
 | [cookie-signature](https://www.npmjs.com/package/cookie-signature/v/1.2.2) | 1.2.2 | MIT | Backend |
+| [cpu-features](https://www.npmjs.com/package/cpu-features/v/0.0.10) | 0.0.10 | MIT | Backend |
 | [cross-spawn](https://www.npmjs.com/package/cross-spawn/v/7.0.6) | 7.0.6 | MIT | Backend, Frontend (dev) |
 | [css-loader](https://www.npmjs.com/package/css-loader/v/7.1.4) | 7.1.4 | MIT | Backend |
 | [css-select](https://www.npmjs.com/package/css-select/v/5.2.2) | 5.2.2 | BSD-2-Clause | Backend |
@@ -516,6 +535,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [fast-uri](https://www.npmjs.com/package/fast-uri/v/3.1.9) | 3.1.9 | BSD-3-Clause | Backend |
 | [fastq](https://www.npmjs.com/package/fastq/v/1.20.3) | 1.20.3 | ISC | Frontend (dev) |
 | [fdir](https://www.npmjs.com/package/fdir/v/6.5.0) | 6.5.0 | MIT | Frontend (dev) |
+| [fflate](https://www.npmjs.com/package/fflate/v/0.8.3) | 0.8.3 | MIT | Backend (dev) |
 | [file-entry-cache](https://www.npmjs.com/package/file-entry-cache/v/8.0.0) | 8.0.0 | MIT | Frontend (dev) |
 | [fill-range](https://www.npmjs.com/package/fill-range/v/7.1.1) | 7.1.1 | MIT | Frontend (dev) |
 | [finalhandler](https://www.npmjs.com/package/finalhandler/v/2.1.1) | 2.1.1 | MIT | Backend |
@@ -547,6 +567,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [globalthis](https://www.npmjs.com/package/globalthis/v/1.0.4) | 1.0.4 | MIT | Frontend (dev) |
 | [gopd](https://www.npmjs.com/package/gopd/v/1.2.0) | 1.2.0 | MIT | Backend, Frontend (dev) |
 | [graceful-fs](https://www.npmjs.com/package/graceful-fs/v/4.2.12) | 4.2.12 | BlueOak-1.0.0 | Backend, Frontend (dev) |
+| [hachure-fill](https://www.npmjs.com/package/hachure-fill/v/0.5.2) | 0.5.2 | MIT | Backend |
 | [has-bigints](https://www.npmjs.com/package/has-bigints/v/1.1.0) | 1.1.0 | MIT | Frontend (dev) |
 | [has-flag](https://www.npmjs.com/package/has-flag/v/4.0.0) | 4.0.0 | MIT | Backend, Frontend (dev) |
 | [has-property-descriptors](https://www.npmjs.com/package/has-property-descriptors/v/1.0.2) | 1.0.2 | MIT | Frontend (dev) |
@@ -653,6 +674,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [merge-descriptors](https://www.npmjs.com/package/merge-descriptors/v/2.0.0) | 2.0.0 | MIT | Backend |
 | [merge-stream](https://www.npmjs.com/package/merge-stream/v/2.0.0) | 2.0.0 | MIT | Backend |
 | [merge2](https://www.npmjs.com/package/merge2/v/1.4.1) | 1.4.1 | MIT | Frontend (dev) |
+| [meshoptimizer](https://www.npmjs.com/package/meshoptimizer/v/1.1.1) | 1.1.1 | MIT | Backend (dev) |
 | [micromatch](https://www.npmjs.com/package/micromatch/v/4.0.8) | 4.0.8 | MIT | Frontend (dev) |
 | [mime-db](https://www.npmjs.com/package/mime-db/v/1.52.0) | 1.52.0 | MIT | Backend |
 | [mime-db](https://www.npmjs.com/package/mime-db/v/1.54.0) | 1.54.0 | MIT | Backend |
@@ -666,6 +688,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [multer](https://www.npmjs.com/package/multer/v/2.5.0) | 2.5.0 | MIT | Backend |
 | [mysql2](https://www.npmjs.com/package/mysql2/v/3.24.6) | 3.24.6 | MIT | Backend |
 | [named-placeholders](https://www.npmjs.com/package/named-placeholders/v/1.1.6) | 1.1.6 | MIT | Backend |
+| [nan](https://www.npmjs.com/package/nan/v/2.30.0) | 2.30.0 | MIT | Backend |
 | [nanoid](https://www.npmjs.com/package/nanoid/v/3.3.20) | 3.3.20 | MIT | Backend, Frontend |
 | [napi-postinstall](https://www.npmjs.com/package/napi-postinstall/v/0.3.8) | 0.3.8 | MIT | Frontend (dev) |
 | [natural-compare](https://www.npmjs.com/package/natural-compare/v/1.4.0) | 1.4.0 | MIT | Frontend (dev) |
@@ -698,6 +721,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [parse5-htmlparser2-tree-adapter](https://www.npmjs.com/package/parse5-htmlparser2-tree-adapter/v/7.1.0) | 7.1.0 | MIT | Backend |
 | [parse5-parser-stream](https://www.npmjs.com/package/parse5-parser-stream/v/7.1.2) | 7.1.2 | MIT | Backend |
 | [parseurl](https://www.npmjs.com/package/parseurl/v/1.3.3) | 1.3.3 | MIT | Backend |
+| [path-data-parser](https://www.npmjs.com/package/path-data-parser/v/0.1.0) | 0.1.0 | MIT | Backend |
 | [path-exists](https://www.npmjs.com/package/path-exists/v/4.0.0) | 4.0.0 | MIT | Frontend (dev) |
 | [path-key](https://www.npmjs.com/package/path-key/v/3.1.1) | 3.1.1 | MIT | Backend, Frontend (dev) |
 | [path-parse](https://www.npmjs.com/package/path-parse/v/1.0.7) | 1.0.7 | MIT | Frontend (dev) |
@@ -707,6 +731,8 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [picomatch](https://www.npmjs.com/package/picomatch/v/4.0.7) | 4.0.7 | MIT | Frontend (dev) |
 | [playwright](https://www.npmjs.com/package/playwright/v/1.65.1) | 1.65.1 | Apache-2.0 | Frontend |
 | [playwright-core](https://www.npmjs.com/package/playwright-core/v/1.65.1) | 1.65.1 | Apache-2.0 | Backend, Frontend |
+| [points-on-curve](https://www.npmjs.com/package/points-on-curve/v/0.2.0) | 0.2.0 | MIT | Backend |
+| [points-on-path](https://www.npmjs.com/package/points-on-path/v/0.2.1) | 0.2.1 | MIT | Backend |
 | [possible-typed-array-names](https://www.npmjs.com/package/possible-typed-array-names/v/1.1.0) | 1.1.0 | MIT | Frontend (dev) |
 | [postcss](https://www.npmjs.com/package/postcss/v/8.5.23) | 8.5.23 | MIT | Frontend |
 | [postcss](https://www.npmjs.com/package/postcss/v/8.5.33) | 8.5.33 | MIT | Backend |
@@ -723,6 +749,8 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [punycode](https://www.npmjs.com/package/punycode/v/2.3.1) | 2.3.1 | MIT | Frontend (dev) |
 | [qs](https://www.npmjs.com/package/qs/v/6.17.1) | 6.17.1 | BSD-3-Clause | Backend |
 | [queue-microtask](https://www.npmjs.com/package/queue-microtask/v/1.2.3) | 1.2.3 | MIT | Frontend (dev) |
+| [quickjs-emscripten](https://www.npmjs.com/package/quickjs-emscripten/v/0.32.0) | 0.32.0 | MIT | Backend |
+| [quickjs-emscripten-core](https://www.npmjs.com/package/quickjs-emscripten-core/v/0.32.0) | 0.32.0 | MIT | Backend |
 | [range-parser](https://www.npmjs.com/package/range-parser/v/1.3.0) | 1.3.0 | MIT | Backend |
 | [raw-body](https://www.npmjs.com/package/raw-body/v/3.0.2) | 3.0.2 | MIT | Backend |
 | [react](https://www.npmjs.com/package/react/v/19.2.3) | 19.2.3 | MIT | Backend |
@@ -742,6 +770,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [resolve-from](https://www.npmjs.com/package/resolve-from/v/4.0.0) | 4.0.0 | MIT | Frontend (dev) |
 | [resolve-pkg-maps](https://www.npmjs.com/package/resolve-pkg-maps/v/1.0.0) | 1.0.0 | MIT | Frontend (dev) |
 | [reusify](https://www.npmjs.com/package/reusify/v/1.1.0) | 1.1.0 | MIT | Frontend (dev) |
+| [roughjs](https://www.npmjs.com/package/roughjs/v/4.6.6) | 4.6.6 | MIT | Backend |
 | [router](https://www.npmjs.com/package/router/v/2.3.0) | 2.3.0 | MIT | Backend |
 | [run-parallel](https://www.npmjs.com/package/run-parallel/v/1.2.0) | 1.2.0 | MIT | Frontend (dev) |
 | [safe-array-concat](https://www.npmjs.com/package/safe-array-concat/v/1.1.4) | 1.1.4 | MIT | Frontend (dev) |
@@ -773,6 +802,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [source-map-js](https://www.npmjs.com/package/source-map-js/v/1.2.4) | 1.2.4 | BSD-3-Clause | Backend, Frontend |
 | [source-map-support](https://www.npmjs.com/package/source-map-support/v/0.5.21) | 0.5.21 | MIT | Backend |
 | [sql-escaper](https://www.npmjs.com/package/sql-escaper/v/1.9.1) | 1.9.1 | MIT | Backend |
+| [ssh2](https://www.npmjs.com/package/ssh2/v/1.17.0) | 1.17.0 | MIT | Backend |
 | [stable-hash](https://www.npmjs.com/package/stable-hash/v/0.0.5) | 0.0.5 | MIT | Frontend (dev) |
 | [statuses](https://www.npmjs.com/package/statuses/v/2.0.2) | 2.0.2 | MIT | Backend |
 | [stop-iteration-iterator](https://www.npmjs.com/package/stop-iteration-iterator/v/1.1.0) | 1.1.0 | MIT | Frontend (dev) |
@@ -795,6 +825,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [tapable](https://www.npmjs.com/package/tapable/v/2.3.4) | 2.3.4 | MIT | Backend, Frontend (dev) |
 | [terser](https://www.npmjs.com/package/terser/v/5.51.4) | 5.51.4 | BSD-2-Clause | Backend |
 | [terser-webpack-plugin](https://www.npmjs.com/package/terser-webpack-plugin/v/5.6.1) | 5.6.1 | MIT | Backend |
+| [three](https://www.npmjs.com/package/three/v/0.187.0) | 0.187.0 | MIT | Backend |
 | [tiny-invariant](https://www.npmjs.com/package/tiny-invariant/v/1.3.3) | 1.3.3 | MIT | Backend |
 | [tinyglobby](https://www.npmjs.com/package/tinyglobby/v/0.2.17) | 0.2.17 | MIT | Frontend (dev) |
 | [to-fast-properties](https://www.npmjs.com/package/to-fast-properties/v/2.0.0) | 2.0.0 | MIT | Backend |
@@ -804,6 +835,7 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [tsconfig-paths](https://www.npmjs.com/package/tsconfig-paths/v/3.15.0) | 3.15.0 | MIT | Frontend (dev) |
 | [tslib](https://www.npmjs.com/package/tslib/v/2.9.1) | 2.9.1 | 0BSD | Backend, Frontend |
 | [tsx](https://www.npmjs.com/package/tsx/v/4.23.15) | 4.23.15 | MIT | Backend |
+| [tweetnacl](https://www.npmjs.com/package/tweetnacl/v/0.14.5) | 0.14.5 | Unlicense | Backend |
 | [type-check](https://www.npmjs.com/package/type-check/v/0.4.0) | 0.4.0 | MIT | Frontend (dev) |
 | [type-is](https://www.npmjs.com/package/type-is/v/1.6.18) | 1.6.18 | MIT | Backend |
 | [type-is](https://www.npmjs.com/package/type-is/v/2.1.0) | 2.1.0 | MIT | Backend |
@@ -811,10 +843,11 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | [typed-array-byte-length](https://www.npmjs.com/package/typed-array-byte-length/v/1.0.3) | 1.0.3 | MIT | Frontend (dev) |
 | [typed-array-byte-offset](https://www.npmjs.com/package/typed-array-byte-offset/v/1.0.5) | 1.0.5 | MIT | Frontend (dev) |
 | [typed-array-length](https://www.npmjs.com/package/typed-array-length/v/1.0.8) | 1.0.8 | MIT | Frontend (dev) |
-| [typescript](https://www.npmjs.com/package/typescript/v/5.9.3) | 5.9.3 | Apache-2.0 | Backend (dev), Frontend (dev) |
+| [typescript](https://www.npmjs.com/package/typescript/v/5.9.3) | 5.9.3 | Apache-2.0 | Backend, Frontend (dev) |
 | [typescript-eslint](https://www.npmjs.com/package/typescript-eslint/v/8.74.0) | 8.74.0 | MIT | Frontend (dev) |
 | [unbox-primitive](https://www.npmjs.com/package/unbox-primitive/v/1.1.0) | 1.1.0 | MIT | Frontend (dev) |
 | [undici](https://www.npmjs.com/package/undici/v/7.30.2) | 7.30.2 | MIT | Backend |
+| [undici-types](https://www.npmjs.com/package/undici-types/v/5.26.5) | 5.26.5 | MIT | Backend (dev) |
 | [undici-types](https://www.npmjs.com/package/undici-types/v/6.21.0) | 6.21.0 | MIT | Frontend (dev) |
 | [undici-types](https://www.npmjs.com/package/undici-types/v/8.9.0) | 8.9.0 | MIT | Backend |
 | [unpipe](https://www.npmjs.com/package/unpipe/v/1.0.0) | 1.0.0 | MIT | Backend |
@@ -1070,5 +1103,3 @@ Có 748 cặp tên và phiên bản. “lock only” là gói dành cho hệ đi
 | Playwright · yazl@3.3.1 | MIT |
 | Playwright · zod-to-json-schema@3.25.2 | ISC |
 | Playwright · zod@4.6.7 | MIT |
-
-PDF page rasterization uses pypdfium2 5.15.2 (Apache-2.0 or BSD-3-Clause) and Pillow (HPND). Install their wheel distributions with their bundled LICENSE and third-party notices; no PDFium binary is vendored in this repository. Original PDF text/visual reading is performed by Antigravity.
