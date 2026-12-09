@@ -5,6 +5,7 @@ import {evidenceFileIdentity} from '../src/services/reviewEvidence';
 let craftFails=true,sourceChecks=0,similarReasons=false,aestheticDup=false,expectedPriors=1,verifyPins=false;
 mock.module('../src/services/agents/cli.ts',{exports:{model:'craft-gate-fixture',ask:async(schema:any,_guide:string,data:any)=>{
  if(data.transcript){
+  assert.ok(data.hookEvidence.length>0&&data.hookEvidence.every((hook:any)=>data.phoneEvidence.some((s:any)=>s.frame===hook.frame&&s.cell===hook.cell&&s.photoIndex===hook.photoIndex)),'the reviewer receives the frame index that is bound in its receipt');
   if(verifyPins){
    assert.ok(data.sources.every((s:any)=>s.extracted===undefined),'send each verbatim excerpt once in its source region');
    assert.ok(data.sources.some((s:any)=>s.evidenceScope==='selected-verbatim-passages'&&s.sourceRegions.some((r:any)=>r.text==='Retained qualifier from the original source.')));

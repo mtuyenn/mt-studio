@@ -1,9 +1,8 @@
 import {rm,readdir,lstat,readFile} from 'node:fs/promises';
 import {cleanExportStorage} from './exportStorage';
 import path from 'node:path';
-import {rows,db,storage,Problem,transaction} from '../config/db';
+import {rows,db,storage} from '../config/db';
 import {fileIdentity} from './artifacts';
-import {detail} from '../models/studio';
 import {uploadingFiles} from './uploadFiles';
 import {type Version,type TimelineState} from '../../../../shared/types';
 export function assetsIn(t?:TimelineState|null){return t?Object.values(t.tracks).flat().flatMap(c=>[c.media,c.backdrop?.media]).filter((x):x is string=>!!x):[];}
@@ -33,28 +32,6 @@ export async function removeUnused(candidates:string[],options:{ignoreJob?:strin
   const file=path.resolve(storage,relative);if(!file.startsWith(path.resolve(storage)+path.sep))throw Error('Đường dẫn dọn file ngoài storage');
   await rm(file,{force:true});if(/^(voice|exports)[\\/]/.test(relative)&&!referenced.has(assetPath(file+'.json')!))await rm(file+'.json',{force:true});removed++;
  }return removed;
-}
-export async function recordPublished(id:string,receipt:{platform:string;postId:string;url:string;publishedAt:string;status:'published';revision:number}){
- const result=await transaction(async cx=>{
-  await cx.query('SELECT id FROM drafts WHERE id=? FOR UPDATE',[id]);const d=await detail(id);
-  if(d.published&&(d.published as {revision:number}).revision===receipt.revision)return {alreadyPublished:true,files:[] as string[]};
-  const pending=d.publishing?.filter(p=>p.revision===receipt.revision)||[];const remaining=d.publishing?.filter(p=>p.revision!==receipt.revision)||[];
-  await cx.query("UPDATE publication_attempts SET status='published',response=?,error=NULL WHERE draft_id=? AND revision=?",[JSON.stringify(receipt),id,receipt.revision]);
-  const editInProgress=!!d.state.request&&d.status!=='done';
-  if(receipt.revision!==d.output?.id||editInProgress){
-   if(!pending.length)throw new Problem(409,'Biên nhận không khớp bản dựng nào đã gửi đăng');
-   await cx.query('UPDATE drafts SET publishing=? WHERE id=?',[JSON.stringify(remaining),id]);return {superseded:true,files:pending.flatMap(p=>[p.media,p.file])};
-  }
-  if(d.format==='video'||d.output.finalized){
-   await cx.query('UPDATE drafts SET published=?,publishing=? WHERE id=?',[JSON.stringify(receipt),JSON.stringify(remaining),id]);
-   return {files:pending.flatMap(p=>[p.media,p.file])};
-  }
-  const files=[...assetsIn(d.output.timeline),...d.sources.map(s=>s.media).filter((x):x is string=>!!x),...(d.export_path?[d.export_path]:[]),...pending.flatMap(p=>[p.media,p.file])];
-  await cx.query('UPDATE drafts SET published=?,output=NULL,export_path=NULL,publishing=? WHERE id=?',[JSON.stringify(receipt),JSON.stringify(remaining),id]);
-  await cx.query('UPDATE sources SET media=NULL WHERE draft_id=?',[id]);
-  await cx.query("UPDATE jobs SET plan=NULL,state=JSON_OBJECT(),events=JSON_ARRAY(),stage='Đã đăng thành công',status='done',progress=100 WHERE draft_id=?",[id]);return {files};
- });
- const {files,...status}=result;return {ok:true,...status,removed:await removeUnused(files)};
 }
 
 const orphanGraceMs=60*60*1000;

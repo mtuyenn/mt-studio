@@ -74,7 +74,7 @@ async function scenePacket(d:Detail,sceneId:string){
  const roles=photoRoles(images.length,0,board,prior?.length||0,0,backgrounds.length);
  images.push(...stylePhotos,...backgrounds.map(p=>p.file));
  const productionNotes=d.state.productionnotes?.[sceneId]||[];
- const brief={...shared,visualIdentity:foregroundIdentity(visualIdentity),photoRoles:roles,images:allImages.filter(s=>s.id===original.source),...(productionNotes.length?{productionNotes}:{})};
+ const brief={...shared,angle:d.plan.angle,visualIdentity:foregroundIdentity(visualIdentity),photoRoles:roles,images:allImages.filter(s=>s.id===original.source),...(productionNotes.length?{productionNotes}:{})};
  const scene=foregroundScene(original,segment),otherScenes=[d.plan.scenes[i-1],d.plan.scenes[i+1]].filter(Boolean).map(s=>({sceneId:s.sceneId,brief:s.visualBrief}));
  const input=fingerprint({artist:[await agentSkill('scene',videoSubject(d)),await motionDirection(),model,sceneAgentConfig(),await codeIdentity(['src/services/agents/StoryboardAgent.ts','src/services/agents/codexCli.ts','src/services/agents/modelRouting.ts','src/services/sceneCode.ts','src/services/sceneTasks.ts'])],brief,scene,index:i,otherScenes,images:await Promise.all(images.map(fileIdentity))});
  return {input,brief,scene,original,otherScenes,images,index:i};

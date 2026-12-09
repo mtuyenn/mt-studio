@@ -19,13 +19,14 @@ export async function phoneEvidence(t:TimelineState,plan:Plan|null,shots:Shot[],
  for(const frame of hookFrames(t)){const shot=shots.find(s=>s.frame===frame);if(shot&&(!targets||targets.has(shot.scene))&&!selected.some(s=>s.frame===frame))selected.push(shot);}
  const input=selected.map(s=>({...s,phoneFile:path.join(root,s.frame+'.png')})),manifest=path.join(root,'input.json');await writeFile(manifest,JSON.stringify(input));
  const decoded=JSON.parse((await run(process.env.PYTHON||'python',['scripts/phone-evidence.py',manifest],{windowsHide:true,timeout:60000})).stdout) as PhoneSample[];
- for(const sample of decoded){
-  sample.boxes=[];sample.ocrAvailable=false;
-  const required=plan?.scenes.find(s=>s.sceneId===sample.scene)?.screenText?.length;
-  if(required&&process.platform==='win32'){
-   const ocr=JSON.parse((await run('powershell.exe',['-NoProfile','-File','scripts/ocr.ps1',sample.file],{windowsHide:true,timeout:20000})).stdout);
-   sample.boxes=ocr.boxes||[];sample.ocrAvailable=true;
-  }
+ const required=decoded.filter(s=>plan?.scenes.find(scene=>scene.sceneId===s.scene)?.screenText?.length);
+ for(const sample of decoded){sample.boxes=[];sample.ocrAvailable=false;}
+ if(required.length&&process.platform==='win32'){
+  const list=path.join(root,'ocr-input.json');await writeFile(list,JSON.stringify(required.map(s=>s.file)));
+  const batch=z.array(z.object({available:z.boolean(),boxes:z.array(z.object({label:z.string(),x:z.number(),y:z.number(),w:z.number(),h:z.number()}))})).length(required.length);
+  const output=await run('powershell.exe',['-NoProfile','-File','scripts/ocr.ps1','-Manifest',list],{windowsHide:true,timeout:20000*required.length,maxBuffer:16*1024*1024});
+  const results=batch.parse(JSON.parse(output.stdout));
+  required.forEach((sample,i)=>{sample.boxes=results[i].boxes;sample.ocrAvailable=results[i].available;});
  }
  const file=path.join(root,'measurements.json');await writeFile(file,JSON.stringify(decoded));return {samples:decoded,file};
 }
@@ -71,4 +72,4 @@ export function phoneIssues(t:TimelineState,plan:Plan|null,samples:PhoneSample[]
  }
  return issues;
 }
-export const phoneReviewRules='Return hookReview with pass, an actual supplied opening frame (<3 seconds), component and a specific reason. This field assesses opening clarity against the selected client and current request. An educational problem statement, concrete input example or scientific question can pass without a sales hook. Apply marketing hooks or attention deadlines only when explicitly requested; do not invent claims or require commercial stakes, suspense or a CTA. Inspect phoneEvidence at 360 px without mentally enlarging it: brightness p95/brightFraction and OCR glyph heights are measurements from the decoded MP4. Required words should have at least 18 px glyph height at this width. Key imagery must remain recognizable on an ordinary phone. A dark background can pass when the subject and text are clear. Do not demote evidenced unreadability, underlit/tiny focal imagery or an evidenced failure of the selected client opening requirements to an aesthetic suggestion. Report local quality blockers with exact frames and route wording to direction, visual size/lighting to foreground.';
+export const phoneReviewRules='Return hookReview with pass, an actual supplied opening frame (<3 seconds), component and a specific reason. Use the indexed phone images (cell is zero-based, left-to-right, top-to-bottom). Cite what the viewer actually sees in the first three seconds and why that action, question or tension invites a second look. A topic label alone gives no such reason. During a full review, follow the opening promise through the turning point to the final payoff using the ordered frames and transcript. For a broken narrative handoff cite the scenes and observable consequence in issues. For a local repair inspect the affected handoff. Match the chosen audience and operator angle; taste alone is advisory. An educational problem statement, concrete input example or scientific question can pass without a sales hook. Apply marketing hooks or attention deadlines only when explicitly requested; do not invent claims or require commercial stakes, suspense or a CTA. Inspect phoneEvidence at 360 px without mentally enlarging it: brightness p95/brightFraction and OCR glyph heights are measurements from the decoded MP4. Required words should have at least 18 px glyph height at this width. Key imagery must remain recognizable on an ordinary phone. A dark background can pass when the subject and text are clear. Do not demote evidenced unreadability, underlit/tiny focal imagery or an evidenced failure of the selected client opening requirements to an aesthetic suggestion. Report local quality blockers with exact frames and route wording to direction, visual size/lighting to foreground.';

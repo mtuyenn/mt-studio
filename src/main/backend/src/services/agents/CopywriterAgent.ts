@@ -17,6 +17,6 @@ export async function CopywriterAgent(brief:unknown,feedback:string[]){
  return ask(
   copy,
   await agentSkill('direction',briefSubject(brief))+'\nUse supported facts, the selected channel profile and client skill to write the angle and Facebook, TikTok and Threads captions in the requested language. Match the client\'s audience, level of detail, tone and CTA. Adapt to platform conventions where compatible with the client brief. Use expressive language, analogies, questions and vivid descriptions where appropriate. Ground prices, discounts, specifications, addresses and legal or medical promises in the supplied evidence. Keep price empty when no price is supplied. Respect the client\'s avoid list and address supplied QA feedback.',
-  {brief,feedback}
+  {brief,feedback},undefined,[],{role:'direction'}
  );
 }

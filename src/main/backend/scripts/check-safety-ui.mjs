@@ -25,14 +25,14 @@ try{
   assert.equal(route.request().method(),'GET');
   if(url.pathname.endsWith('/status'))return route.fulfill({json:{revision,approved,status:'done',published:null,publishing:detail().publishing}});
   if(url.pathname.endsWith('/revisions'))return route.fulfill({json:[{revision:41,created:'2026-12-04T00:00:00Z'}]});
-  if(url.pathname.endsWith('/publication'))return route.fulfill({json:[{id:attemptId,revision:42,status:attemptStatus,error:'Chưa xác định kết quả gửi thử.'}]});
+  if(url.pathname.endsWith('/publication'))return route.fulfill({json:{enabled:false,profileId:null,accounts:[],attempts:[{id:attemptId,revision:42,accountId:null,accountName:'Safety fixture',platform:'tiktok',scheduledAt:null,caption:'',postId:null,url:null,status:attemptStatus,canRetry:attemptStatus==='failed',created:new Date().toISOString(),error:'Chưa xác định kết quả gửi thử.'}]}});
   return route.fulfill({json:detail()});
  });
  await page.goto('http://127.0.0.1:3000/drafts/'+id);await page.getByRole('heading',{name:'Cần kiểm tra kết quả đăng'}).waitFor();
  await page.waitForFunction(()=>window.__audit?.parentDenied&&window.__audit?.networkDenied);assert.equal((await page.evaluate(()=>window.__audit)).origin,'null');
  await page.frameLocator('iframe[title="Remotion Studio"]').getByText('Isolated scene',{exact:true}).waitFor();
  const retry=page.getByRole('button',{name:'Xác nhận chưa tạo, cho phép gửi lại'});assert.equal(await retry.isDisabled(),true);
- await page.getByRole('checkbox',{name:'Tôi đã kiểm tra Postiz và chắc chắn yêu cầu này chưa tạo lịch/bài.'}).check();await retry.click();assert.equal(resolutions,1);
+ await page.getByRole('checkbox',{name:'Tôi đã kiểm tra Buffer và chắc chắn yêu cầu này chưa tạo lịch/bài.'}).check();await retry.click();assert.equal(resolutions,1);
  await page.getByText('Lịch sử phiên bản dự án',{exact:true}).click();await page.getByLabel('Phiên bản đã lưu').selectOption('41');
  // Wait for the publication status heartbeat to release the restored head.
  const restore=page.getByRole('button',{name:'Khôi phục thành bản mới'});await restore.waitFor();await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Khôi phục thành bản mới'&&!b.disabled));await restore.click();assert.equal(restores,1);await page.locator('.nle-title .pending').waitFor();

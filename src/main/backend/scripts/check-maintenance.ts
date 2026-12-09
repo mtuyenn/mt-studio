@@ -8,6 +8,8 @@ mock.module('../src/services/backup.ts',{exports:{backupRunning:false,backupIfDu
 mock.module('../src/services/agentWorkspaces.ts',{exports:{cleanAgentWorkspaces:async()=>0}});
 let jobs=false,draining=false,total=0,idle=0,orphans=0,probes=0;
 let watchdogChecks=0;
+let publicationChecks=0;
+mock.module('../src/services/integrations.ts',{exports:{syncPublications:async()=>{publicationChecks++;}}});
 mock.module('../src/config/db.ts',{exports:{...actualDB,rows:async(sql:string)=>{if(sql.startsWith('SELECT draft_id,state FROM jobs')){watchdogChecks++;return [];}return jobs?[{draft_id:'busy'}]:[];}}});
 mock.module('../src/services/activity.ts',{exports:{...actualActivity,hasActiveWork:()=>draining}});
 mock.module('node:os',{exports:{cpus:()=>{probes++;return [{times:{user:total-idle,nice:0,sys:0,idle,irq:0}}];}}});
@@ -29,6 +31,7 @@ try{
  mock.timers.tick(30*60*1000);await flush();jobs=true;total+=1000;idle+=950;mock.timers.tick(1000);await flush();assert.equal(orphans,1,'a job arriving during CPU sampling cancels the sweep');
  jobs=false;mock.timers.tick(30*60*1000-1000);await flush();total+=1000;idle+=950;mock.timers.tick(1000);await flush();assert.equal(orphans,2,'next idle half-hour sweep still runs');
  const checked=watchdogChecks;assert.ok(checked>0);
- stop();mock.timers.tick(30*60*1000);await flush();assert.equal(orphans,2,'server shutdown cancels maintenance');assert.equal(watchdogChecks,checked,'shutdown also cancels the worker watchdog');
+ const checkedPublications=publicationChecks;assert.ok(checkedPublications>0,'scheduled channels receive batched status reconciliation');
+ stop();mock.timers.tick(30*60*1000);await flush();assert.equal(orphans,2,'server shutdown cancels maintenance');assert.equal(watchdogChecks,checked,'shutdown also cancels the worker watchdog');assert.equal(publicationChecks,checkedPublications,'shutdown cancels publication status polling');
  console.log('PASS actual maintenance scheduler with fake clock/CPU samples: 30-minute cadence, no minute scans, CPU/job/worker/render idle guards, resampling, and shutdown cancellation.');
 }finally{stop();mock.timers.reset();mock.restoreAll();await actualDB.db.end();}

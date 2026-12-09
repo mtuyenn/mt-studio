@@ -2,7 +2,7 @@ import {fingerprint,codeIdentity,fileIdentity,mediaFile,mediaIdentity} from './a
 import {motionDirection} from './agents/motionDirection';
 import {agentSkill,subjectInstructions,videoSubject,type VideoSubject} from './agents/agentSkills';
 import {model} from './agents/cli';
-import {sceneAgentConfig} from './agents/modelRouting';
+import {directionAgentConfig,sceneAgentConfig} from './agents/modelRouting';
 import {rendererKey} from './render';
 import {storage,Problem} from '../config/db';
 import path from 'node:path';
@@ -48,11 +48,11 @@ export async function stepKey(d:Detail,stage:string){
   case 'evidence':
    return key([...(d.skill?.settings.algorithmTrace?[await codeIdentity(['src/services/algorithmTrace.ts','src/services/sceneTasks.ts','resources/skills/customer-profiles/algorithm-trace/tracers.js']),d.topic,d.channelProfile?.instructions]:[]),await sourcesWithBytes(d.sources),await agentSkill('source'),model,await codeIdentity([cli,agentJson,'src/services/ingest.ts','src/services/agents/FactExtractorAgent.ts','src/services/agents/manualSource.ts','scripts/render-pdf.py','scripts/ocr.ps1'])]);
   case 'creative':
-   return key(['scoped-story-v2',authorBrief,state.designcontext,state.priorpictures,model,await agentSkill('direction',videoSubject(d)),await agentSkill('review',videoSubject(d)),await codeIdentity([cli,agentJson,...directorCode])]);
+   return key(['scoped-story-v2',authorBrief,state.designcontext,state.priorpictures,model,directionAgentConfig(),await agentSkill('direction',videoSubject(d)),await agentSkill('review',videoSubject(d)),await codeIdentity([cli,agentJson,'src/services/agents/codexCli.ts','src/services/agents/modelRouting.ts',...directorCode])]);
   case 'qa':
    return key([authorBrief,await sourcesWithBytes(d.sources),state.copy,state.story,model,await subjectInstructions('facts',videoSubject(d)),await agentSkill('review',videoSubject(d)),await codeIdentity([cli,agentJson,...reviewCode])]);
   case 'art':
-   return key([authorBrief,state.designcontext?.board,state.priorpictures,plan?.visualIdentity,plan?.artDirection,plan?.scenes.map(({tsx,...scene})=>scene),await sourcesWithBytes(d.sources.filter(s=>plan?.scenes.some(scene=>scene.source===s.id))),
+   return key([authorBrief,plan?.angle,state.designcontext?.board,state.priorpictures,plan?.visualIdentity,plan?.artDirection,plan?.scenes.map(({tsx,...scene})=>scene),await sourcesWithBytes(d.sources.filter(s=>plan?.scenes.some(scene=>scene.source===s.id))),
     narration,model,sceneAgentConfig(),await agentSkill('scene',videoSubject(d)),await motionDirection(),await codeIdentity([cli,agentJson,'src/services/agents/codexCli.ts','src/services/agents/modelRouting.ts','src/services/agents/StoryboardAgent.ts','src/services/sceneCode.ts','src/services/sceneContent.ts',...voiceCode])]);
   case 'media':{
    const images=d.sources.filter(s=>!s.error&&s.kind!=='text'&&s.media);
@@ -62,9 +62,9 @@ export async function stepKey(d:Detail,stage:string){
     d.format==='video'?await fileIdentity(path.join(storage,'music/catalog.json')):null]);
   }
   case 'edit':
-   return key([d.output?.id,state.request,authorBrief,d.brand,plan?.facts,await sourcesWithBytes(d.sources),model,sceneAgentConfig(),await subjectInstructions('facts',videoSubject(d)),await agentSkill('direction',videoSubject(d)),await agentSkill('scene',videoSubject(d)),await agentSkill('review',videoSubject(d)),await motionDirection(),await codeIdentity([cli,agentJson,'src/services/agents/codexCli.ts','src/services/agents/modelRouting.ts','src/services/chatEdit.ts','src/services/timelineContext.ts','src/services/agents/contextFiles.ts','src/services/imageEditExcerpts.ts','src/services/reviewEvidence.ts',...assemblerCode,...reviewCode,...voiceCode])]);
+   return key([d.output?.id,state.request,authorBrief,d.brand,plan?.facts,await sourcesWithBytes(d.sources),model,directionAgentConfig(),sceneAgentConfig(),await subjectInstructions('facts',videoSubject(d)),await agentSkill('direction',videoSubject(d)),await agentSkill('scene',videoSubject(d)),await agentSkill('review',videoSubject(d)),await motionDirection(),await codeIdentity([cli,agentJson,'src/services/agents/codexCli.ts','src/services/agents/modelRouting.ts','src/services/chatEdit.ts','src/services/timelineContext.ts','src/services/agents/contextFiles.ts','src/services/imageEditExcerpts.ts','src/services/reviewEvidence.ts',...assemblerCode,...reviewCode,...voiceCode])]);
   case 'visual':
-   return key([state.priorpictures,state.designNote,state.designcontext?.recentVisuals,state.timeline,await mediaIdentity(state.timeline),state.caption??plan?.caption,plan?.facts,await sourcesWithBytes(d.sources),state.request,model,await agentSkill('review',videoSubject(d)),await rendererKey(),await codeIdentity([cli,agentJson,'src/services/roughCut.ts','src/services/cutRepairScope.ts','src/services/editReviewBase.ts','src/services/reviewReuseContext.ts','src/services/readingEvidence.ts','src/services/frameSampling.ts','src/services/frameSelection.ts','src/services/motionEvidence.ts','scripts/motion-strips.py','src/services/reviewEvidence.ts','src/services/preparedRepair.ts',...reviewCode])]);
+   return key([state.priorpictures,state.designNote,state.designcontext?.recentVisuals,state.timeline,await mediaIdentity(state.timeline),state.caption??plan?.caption,plan?.angle,plan?.facts,await sourcesWithBytes(d.sources),state.request,model,await agentSkill('review',videoSubject(d)),await rendererKey(),await codeIdentity([cli,agentJson,'src/services/roughCut.ts','src/services/cutRepairScope.ts','src/services/editReviewBase.ts','src/services/reviewReuseContext.ts','src/services/readingEvidence.ts','src/services/frameSampling.ts','src/services/frameSelection.ts','src/services/motionEvidence.ts','scripts/motion-strips.py','src/services/reviewEvidence.ts','src/services/preparedRepair.ts',...reviewCode])]);
   case 'render':
    return key([state.timeline,await mediaIdentity(state.timeline),state.caption??plan?.caption,state.cutreview?.receiptHash,await rendererKey()]);
   default: throw Error('Unknown stage: '+stage);

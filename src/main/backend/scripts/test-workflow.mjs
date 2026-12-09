@@ -12,10 +12,10 @@ if(!draftsResponse.ok)throw Error('Không kiểm tra được lượt dựng đa
 const drafts=await draftsResponse.json();
 if(drafts.some(d=>['running','queued'].includes(d.status)))throw Error('Đang có video được dựng/sửa. Chờ lượt đó kết thúc rồi chạy bộ test đầy đủ để giữ nguyên tài nguyên đang dùng. Các kiểm thử riêng với database cách ly vẫn chạy được.');
 const checks=[
- 'check-project-safety.ts','check-backup-transfer.ts','check-render-isolation.ts','check-render-coordinator.ts','check-render-cancellation.ts','check-production-board.ts','check-agent-workspaces.ts','check-profile-references.ts',
+ 'check-project-safety.ts','check-multichannel-publishing.ts','check-backup-transfer.ts','check-render-isolation.ts','check-render-coordinator.ts','check-render-cancellation.ts','check-production-board.ts','check-agent-workspaces.ts','check-profile-references.ts',
  'check-science-visuals.ts','check-algorithm-trace.ts','check-telegram.ts',
  'check-media-python.ts','check-bundle-cache.ts','check-recent-visuals.ts','check-delete-draft.ts','check-phone-quality.ts',
- 'check-retention.ts','check-export-retention.ts','check-maintenance.ts','check-reading-evidence.ts','check-agent-json.ts','check-agent-timeout.ts','check-agent-input.ts','check-agent-cancellation.ts','check-agent-skills.ts','check-codex-scenes.ts','check-n8n-controller.ts','check-source-cache.ts','check-source-extraction.ts','check-customer-profile.ts','check-review-protocol.ts',
+ 'check-export-retention.ts','check-maintenance.ts','check-reading-evidence.ts','check-agent-json.ts','check-agent-timeout.ts','check-agent-input.ts','check-agent-cancellation.ts','check-agent-skills.ts','check-codex-scenes.ts','check-n8n-controller.ts','check-source-cache.ts','check-source-extraction.ts','check-customer-profile.ts','check-review-protocol.ts',
  'check-phrase-position.ts','check-narration-evidence.ts','check-reveal-contract.ts',
  'check-scene-correction.ts','check-scene-content.ts','check-background-production.ts','check-layer-edit.ts','check-layer-queue.ts','check-timeline-scope.ts','check-timeline-context.ts','check-source-review-cache.ts','check-edit-visual-reuse.ts','check-agent-context.ts','check-activity.ts','check-worker-write.ts','check-agent-telemetry.ts','check-worker-watchdog.ts','check-review-frames.ts','check-runtime-recovery.ts',
  'check-runtime-preflight.ts','check-preflight-cache.ts','check-motion-evidence.ts','check-craft-gate.ts',

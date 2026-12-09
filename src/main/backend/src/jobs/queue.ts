@@ -6,6 +6,7 @@ import {cleanOrphanExports} from '../services/retention';
 import {exportStorageIdle} from '../services/exportStorage';
 import {cpus} from 'node:os';
 import {fingerprint} from '../services/artifacts';
+import {syncPublications} from '../services/integrations';
 
 // n8n owns scheduling. This endpoint only atomically leases a queued data record.
 export async function claimJob(executionId:string,draftId?:string){
@@ -79,7 +80,9 @@ export async function startMaintenance(){
   if(watching||stopped||backupRunning)return;
   watching=true;void expireLostWorkers().catch(e=>console.error('Job watchdog:',e.message)).finally(()=>{watching=false;});
  },15000);
- return ()=>{stopped=true;clearInterval(timer);clearInterval(watchdog);};
+ // One batched read per five minutes for all scheduled channels; never sends posts.
+ const publications=setInterval(()=>{if(!stopped)void syncPublications().catch(e=>console.error('Đối soát lịch đăng:',e.message));},5*60*1000);
+ return ()=>{stopped=true;clearInterval(timer);clearInterval(watchdog);clearInterval(publications);};
 }
 
 export async function expireLostWorkers(now=Date.now()){

@@ -9,7 +9,7 @@ import {createInterface} from 'node:readline';
 import {z} from 'zod';
 import {parseAgentJSON,AgentProtocolError} from './agentJson';
 import {validateContextFiles,requireReadContext,type AgentContextFiles} from './contextFiles';
-import {sceneAgentConfig} from './modelRouting';
+import {directionAgentConfig,sceneAgentConfig} from './modelRouting';
 export class AgentTimeoutError extends Error {}
 export class AgentQuotaError extends Error {
  constructor(message:string,public retryAt:number|undefined,public model:string){super(message);this.name='AgentQuotaError';}
@@ -30,9 +30,9 @@ function diagnostic(value:unknown):string{
  }
  return String(value).slice(-500);
 }
-export const model=process.env.AGY_MODEL||'gemini-4-hydrogen-high';
+export const model=process.env.AGY_MODEL||'gemini-4-neon-high';
 export type AgentEffort='low'|'medium'|'high'|'xhigh';
-export interface AskOptions {effort?:AgentEffort;context?:AgentContextFiles;role?:'scene'}
+export interface AskOptions {effort?:AgentEffort;context?:AgentContextFiles;role?:'scene'|'direction'}
 const effortRank:Record<AgentEffort,number>={low:1,medium:2,high:3,xhigh:4};
 export function resolveRoleModel(base:string,effort?:AgentEffort):string{
  if(!effort||process.env.AGY_FIXED_EFFORT==='1')return base;
@@ -81,7 +81,8 @@ function escapedCmdUnits(s:string):number{
  return s.length+quotes;
 }
 export async function ask<T>(schema:z.ZodType<T>,instructions:string,data:unknown,image?:string|string[],documents:string[]=[],options?:AskOptions):Promise<T>{
- if(options?.role==='scene'&&sceneAgentConfig().provider==='codex'){
+ const selected=options?.role==='scene'?sceneAgentConfig():options?.role==='direction'?directionAgentConfig():undefined;
+ if(options&&selected?.provider==='codex'){
   const {askCodex}=await import('./codexCli');
   const nativeOptions=options;
   return agentCapacity.run(()=>askCodex(schema,instructions,data,image,documents,nativeOptions),jobSignal());
